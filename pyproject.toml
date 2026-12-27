@@ -1,0 +1,66 @@
+[build-system]
+requires = ["maturin>=1.10,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "qoolr"
+description = "High-capacity color codes that hold kilobytes and survive photos, damage and cropping."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+keywords = ["qrcode", "barcode", "image", "ldpc", "color"]
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Graphics",
+    "Typing :: Typed",
+]
+dynamic = ["version"]
+# Icons that shape symbols.
+dependencies = ["icon-to-image>=0.3.0,<0.4"]
+
+[project.scripts]
+qoolr = "qoolr.qoolr:_main"
+
+[project.optional-dependencies]
+pillow = ["pillow>=10.1"]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.0",
+    "ipywidgets>=8.1",
+    "maturin>=1.10,<2.0",
+    "mypy>=1.18",
+    "nbconvert>=7.16",
+    "numpy>=2.0",
+    "pillow>=10.1",
+    "pydantic>=2.12",
+    "pytest>=9.0",
+    "ruff>=0.14",
+]
+
+[tool.maturin]
+bindings = "pyo3"
+features = ["python"]
+no-default-features = true
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "qoolr.pyi" },
+    { file = "src/**/*.rs" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100

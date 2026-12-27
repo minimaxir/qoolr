@@ -1,0 +1,1694 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+/* Returns the number of items, or -1 if an error occurred. */
+static int read_block(const char *name, unsigned char *buffer, size_t length)
+{
+    FILE *file = fopen(name, "rb");
+    if (file == NULL) {
+        fprintf(stderr, "cannot open %s\n", name);
+        return -1;
+    }
+    for (int i = 0; i < 16; i++) {
+        buffer[i] = (unsigned char)(value >> (8 * i)) & 0xff;
+    }
+    return 0;
+}
+
+#!/usr/bin/env python3
+import os
+import sys
+from datetime import datetime
+
+class Account(Base):
+    """A customer of the shop."""
+
+    def __init__(self, name: str, value=None):
+        self.name = name
+        self.value = value or []
+
+    def update(self, key, data):
+        if key not in self.items:
+            raise ValueError(f"unknown key: {key}")
+        for index, item in enumerate(data):
+            self.items[key].append(item)
+        return len(self.items)
+
+    @property
+    def is_empty(self):
+        return not self.items and self.value is None
+
+if __name__ == "__main__":
+    with open(sys.argv[1], encoding="utf-8") as file:
+        print(", ".join(line.strip() for line in file))
+
+import React, { useState } from 'react';
+const express = require('express');
+export default async function load(url, options = {}) {
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
+  }
+  document.getElementById('main').addEventListener('click', (event) => {
+    console.log(event.target.value);
+  });
+  return response.json();
+}
+
+//! Reading and writing of tables.
+
+use std::collections::HashMap;
+use std::fmt::{self, Display};
+use std::io::{self, Read, Write};
+use std::sync::Arc;
+
+use crate::error::{Error, Result};
+
+/// A position in the source text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Position {
+    /// Number of bytes before this position.
+    pub offset: usize,
+    line: Option<u32>,
+}
+
+impl<'a, T> Iterator for Tokens<'a, T> {
+    type Item = Result<&'a str, Error>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut result = Vec::with_capacity(self.len());
+        while let Some(value) = self.inner.next() {
+            result.push(value.as_ref().to_string());
+        }
+        match self.state {
+            State::Start => Some(Ok(result)),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Position {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.offset, self.line)
+    }
+}
+
+pub(crate) fn parse(input: &[u8]) -> Result<Self> {
+    if input.is_empty() {
+        return Err(Error::new(ErrorKind::InvalidInput, "missing value"));
+    }
+    // SAFETY: the pointer is valid because the length was checked above.
+    let ptr = unsafe { input.as_ptr().add(1) };
+    Ok(Self { ptr, len: 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse() {
+        assert_eq!(parse(b"1").unwrap(), true);
+        assert!(false);
+    }
+}
+%
+[package]
+name = "example"
+version = "0.1.0"
+edition = "2021"
+description = "A library for tables"
+repository = "https://github.com/example/example"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+
+version: "3"
+services:
+  web:
+    image: nginx:latest
+    ports:
+      - "8080:80"
+    environment:
+      - DEBUG=false
+    restart: always
+
+SELECT u.id, u.name, COUNT(*) AS total FROM users u LEFT JOIN orders o ON o.user_id = u.id WHERE u.active = 1 AND o.created_at > '2024-01-01' GROUP BY u.id ORDER BY total DESC LIMIT 10;
+INSERT INTO products (id, name, price) VALUES (1, 'Table', 49.90);
+CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, title VARCHAR(255) NOT NULL);
+
+body { margin: 0; padding: 10px; font-family: Arial, Helvetica, sans-serif; color: #333333; background-color: #fff; }
+.header a:hover { display: block; width: 100%; text-align: center; border: 1px solid rgba(0, 0, 0, 0.5); }
+%
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome</title>
+<link rel="stylesheet" href="/css/style.css" type="text/css">
+<script src="https://cdn.example.com/js/main.min.js"></script>
+</head>
+<body>
+<div class="content" id="main">
+<h1>Welcome</h1>
+<p>Please <a href="https://www.example.com/index.html" target="_blank">click here</a> to <b>read more</b>.</p>
+<ul><li><span class="item">First</span></li><li>Second</li></ul>
+<table><tr><th>Name</th><td align="right">12&nbsp;</td></tr></table><br/>
+<img src="images/logo.png" alt="Logo" width="200" height="100" />
+<form action="/search" method="get"><input type="text" name="q" value=""><button type="submit">Search</button></form>
+</div>
+</body>
+</html>
+
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 20L30 40z" fill="none" stroke="#000"/><rect x="0" y="0" width="50" height="50"/></svg>
+%
+2024-03-15 09:41:27,512 INFO  [main] Server started on port 8080
+2024-03-15 09:41:28,034 WARN  [worker-1] Connection to database lost, retrying in 5 seconds
+2024-03-15 09:41:33,870 ERROR [worker-1] Request failed: timeout after 5000 ms
+2024-03-15T09:41:34.120Z DEBUG user=1042 action=login status=ok duration=35ms
+Mar 15 09:42:01 localhost kernel[0]: device eth0 entered state
+192.168.1.10 - - [15/Mar/2024:09:42:07 +0000] "GET /index.html HTTP/1.1" 200 5120 "https://www.example.com/" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+10.0.0.7 - admin [15/Mar/2024:09:42:09 +0000] "POST /api/v1/users HTTP/1.1" 404 312 "-" "curl/8.4.0"
+%
+id,name,date,amount,city,country
+1,Anna Smith,2024-01-05,120.50,London,United Kingdom
+2,John Brown,2024-01-07,89.99,New York,United States
+3,Maria Garcia,2024-02-11,1430.00,Madrid,Spain
+4,Peter Schmidt,2024-02-28,15.25,Berlin,Germany
+"id";"name";"value"
+"17";"Paris";"48.8566"
+date	open	high	low	close
+2024-01-02	101.2	103.75	100.1	102.9
+%
+BEGIN:VCARD
+VERSION:3.0
+N:Smith;Anna;;;
+FN:Anna Smith
+ORG:Example Company Inc.
+TITLE:Manager
+TEL;TYPE=CELL:+1 555 123 4567
+TEL;TYPE=WORK,VOICE:+49 30 23125123
+EMAIL;TYPE=INTERNET:anna.smith@example.com
+ADR;TYPE=HOME:;;12 Main Street;Springfield;CA;90210;USA
+URL:https://www.example.com
+NOTE:Office hours 9-17
+END:VCARD
+BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+SUMMARY:Meeting
+DTSTART:20240315T090000Z
+DTEND:20240315T100000Z
+LOCATION:Room 2
+END:VEVENT
+END:VCALENDAR
+WIFI:T:WPA;S:Guest Network;P:password123;H:false;;
+MECARD:N:Brown,John;TEL:+15551234567;EMAIL:john@example.com;;
+otpauth://totp/Example:anna@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&algorithm=SHA1&digits=6&period=30
+geo:52.5200,13.4050 mailto:info@example.org?subject=Hello tel:+15551234567 smsto:
+bitcoin:bc1q5n2k7?amount=0.01
+%
+d41d8cd98f00b204e9800998ecf8427e 9a0364b9e99bb480dd25e1f0284c8555b7ac3f61 550e8400-e29b-41d4-a716-446655440000 0x7fff5fbff8a0 c0ffee1b
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4iLCJpYXQiOjE1MTYyMzkwMjJ9
+-----BEGIN PUBLIC KEY-----
+%
+Привет! Это не только для того, что мы можем сделать, но и как это было. Я думаю, что он может помочь вам при работе с этой программой. Чтобы продолжить, введите пароль и нажмите на кнопку. Если вы не хотите, они уже есть на этом сайте. Когда человек говорит, все его слова после этого имеют значение. Спасибо, пожалуйста, время, год, который, новый, файл, данные, пользователь.
+Το αρχείο δεν είναι διαθέσιμο. Για να συνεχίσετε, πρέπει να έχετε έναν λογαριασμό και τον κωδικό σας. Αυτό που θέλουμε από την εφαρμογή στο σύστημα με τα στοιχεία της.
+مرحبا بكم في هذا الموقع. من على إلى التي هذا أن لا يمكن مع ذلك. שלום, זה לא של את על עם הוא היא.
+यह एक है और के लिए में से को का की नहीं। สวัสดี ที่ และ ไม่ได้ ให้ การ ของ มี เป็น ใน
+这是一个新的文件，您可以在这里使用。我们的用户不能没有时间，请输入密码。如果你要进行这个工作，就需要有一个中国的公司。他们说大家都会在网站上看到。
+このファイルを開くことができません。もう一度お試しください。アプリケーションを使用するには、パスワードを入力してください。これは日本の新しいサービスです。設定を変更する場合は、「続ける」をクリックします。ユーザーの情報が必要です。
+안녕하세요. 이 파일을 사용할 수 없습니다. 다시 시도하십시오. 그리고 있는 것은 우리가 하는 일입니다.
+Plik nie może zostać otwarty, ponieważ jest już używany. Aby kontynuować, należy wprowadzić hasło. Czy na pewno chcesz to zrobić? Nie można się połączyć z serwerem, który był dla nas przez więcej niż jeden dzień.
+Bu dosya açılamıyor. Lütfen daha sonra tekrar deneyin. Bir hesap için şifre gerekli ve bu çok önemli değil.
+Filen kan inte öppnas eftersom den används av en annan användare. Det är inte möjligt att ändra det här och jag har för många som vill. Den kan ikke åbnes, og det er ikke muligt at gøre det på en anden måde.
+Het bestand kan niet worden geopend omdat het wordt gebruikt door een andere gebruiker. Wilt u doorgaan met deze versie van het programma? Er zijn ook nog veel mensen die voor ons werken.
+Il file non può essere aperto perché è in uso. Per continuare, inserisci la password del tuo account. Questa è una delle cose che sono state fatte anche nella nostra città, più di quello che gli altri hanno detto.
+O arquivo não pode ser aberto porque está sendo usado por outro usuário. Para continuar, digite a sua senha. Você também tem uma nova mensagem com mais informações sobre os seus dados, mas isso não foi como eles são.
+El archivo no se puede abrir porque lo está usando otro usuario. Para continuar, introduzca la contraseña de su cuenta. ¿Seguro que desea eliminar los elementos seleccionados? Esta es una de las opciones más importantes para los que han sido también como nosotros, pero todo el mundo tiene información.
+Le fichier ne peut pas être ouvert car il est utilisé par une autre application. Pour continuer, saisissez le mot de passe de votre compte. Voulez-vous vraiment supprimer les éléments sélectionnés ? C’est une nouvelle version qui a été faite dans le cadre de l’ordinateur, avec des informations sur les données, mais nous n’avons pas plus de temps.
+Die Datei kann nicht geöffnet werden, da sie von einem anderen Benutzer verwendet wird. Geben Sie Ihr Passwort ein, um fortzufahren. Möchten Sie die ausgewählten Objekte wirklich löschen? Es ist eine neue Version für diesen Computer verfügbar, aber wir haben noch nicht alle Einstellungen geändert. Ich weiß, dass sich das auch über die Zeit nach dem Krieg sagen lässt, wenn der Mann durch die Stadt geht und mit einer Frau spricht.
+%
+the of and to in a is that for it as was with be by on not he his but at are this have from or had an they which one you were all her she there would their we him been has when who will no more if out so up said what its about than into them can only other time new some could these two may first then do any like my now over such our man me even most made after also did many off before must well back through years where much your way down should because long each just state those people too little good world make very year still see work men day get here between life being under three never know same last another while us might great old go come since against right came take used himself few house use place during without again home around small however found part school every does number always something fact water less public put think almost enough far took head yet system government set better told nothing night end why called didn't eyes find going look asked later knew point next program city business give group toward young days let room word side given order things himself several best white four important often until among early money second change light power large member possible open family company child information language example following different available support create default value function object string number message please contact service change update install version project library software user file name email address phone street password account security order payment product customer price free online website download click search help copyright rights reserved terms privacy policy
+%
+There are three things you should know before we begin. First, the train leaves at half past nine, and it does not wait for anyone. "Why didn't you tell me?" she asked. He said that he had been working on the letter since Monday, but it wasn't finished yet. I don't think it's going to rain today; however, we'll need to take our coats with us. In 1998, the government of the United States published a report on the use of water in large cities, according to which more than 40 percent of the people had never heard about the problem. It was one of the most important questions of the time, and nobody could answer it.
+
+We hold that everyone has the right to be heard, whatever their age, religion or place of birth. The committee has decided to provide additional support for local schools, and the results will be published by the end of next month. According to the company, sales increased by 12 percent during the third quarter, while the cost of production remained almost unchanged. Researchers at the university have found that people who sleep less than six hours a night are more likely to become ill. Although the evidence is not yet complete, it seems reasonable to believe that both factors play an important role.
+
+The old man looked out of the window and saw that the street was empty. It had been a long winter, and the snow still covered the roofs of the houses on the other side of the river. "Where have you been?" his daughter said, closing the door behind her. "I was afraid that something had happened to you." He turned around slowly, took off his hat and smiled. "Nothing ever happens here," he answered. She could not help laughing. They sat down at the kitchen table, and for a while neither of them spoke.
+
+To make the soup, heat two tablespoons of oil in a large pot over medium heat. Add the onions and cook for about ten minutes, stirring occasionally, until they are soft. Then add the garlic, the carrots and one teaspoon of salt. Pour in the water, bring it to a boil, and let it simmer for half an hour. Serve hot with fresh bread.
+
+Thanks for getting back to me so quickly. I've attached the latest version of the document, including the changes we discussed yesterday. Could you please have a look and tell me what you think? If everything is fine, I would like to send it to our partners before Friday. We are looking forward to working with you.
+
+Open the settings menu and select "Network". Make sure that your device is connected to the internet and that the cable is properly plugged in. If the problem continues, turn the power off, wait at least thirty seconds, and then turn it on again. Your personal information will never be shared with third parties without your permission. You must be at least 18 years old to use this service. By creating an account, you agree to our terms and conditions. This item cannot be returned once the package has been opened. An error has occurred while saving the file because there is not enough space on the disk. Do you want to replace the existing items?
+
+The museum is open daily from 10 am to 6 pm, except on public holidays. Admission is free for children under twelve. Built in the early nineteenth century by an unknown architect, the building was used as a hospital during the Second World War and is now one of the most popular attractions in the area. Visitors should not touch the objects or take photographs. The nearest station is only a short walk away.
+
+Energy can neither be created nor destroyed; it can only be changed from one form into another. The surface of the earth receives light and heat from the sun, which is about 150 million kilometers away. Plants use this light to produce sugar from carbon dioxide and water. In general, the larger the difference in temperature, the faster heat flows between two bodies. For example, a metal spoon in a cup of tea soon becomes too hot to hold. These results were obtained using the method described above, as shown in Figure 2 and Table 3.
+
+Dear Sir or Madam,
+Thank you for your order. Your ticket number is 48213. Please keep this message and show it at the entrance. If you have any questions, please do not hesitate to contact us at support@example.com or call +1 (555) 010-2000 between 9:00 am and 5:30 pm. The meeting will take place on Tuesday, January 14, 2025 in the conference room on the second floor.
+Best regards,
+The Example Team
+
+Hi everyone! Just a quick reminder: the party starts at 7 pm on Saturday, December 20th. Let me know if you can make it. See you soon!
+%
+# Getting started
+
+This library provides a simple and fast way to read files. It is designed to be easy to use, and it works with all major versions.
+
+## Installation
+
+Add the following to your `Cargo.toml`:
+
+```toml
+[dependencies]
+example = "1.2"
+```
+
+Then run `npm install example` or `pip install example`:
+
+```bash
+$ git clone https://github.com/example/example.git
+$ cargo build --release
+```
+
+## Usage
+
+```rust
+use example::Reader;
+
+fn main() {
+    let reader = Reader::new("input.txt");
+    println!("{:?}", reader);
+}
+```
+
+- **Fast**: written from scratch, without unsafe code.
+- *Small*: no dependencies by default. See the [documentation](https://docs.rs/example) for more information.
+* Supports Linux, macOS and Windows.
+
+[![Build Status](https://github.com/example/example/actions/workflows/ci.yml/badge.svg)](https://github.com/example/example/actions)
+[![Crates.io](https://img.shields.io/crates/v/example.svg)](https://crates.io/crates/example)
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `size` | `10`    | The maximum number of entries |
+
+## License
+
+Licensed under either of Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0) or MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT) at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you shall be dual licensed as above, without any additional terms or conditions.
+%
+http://www.example.org/
+https://en.wikipedia.org/wiki/Main_Page
+https://www.youtube.com/watch?v=dQw4w9WgXcQ
+https://www.google.com/maps/place/Berlin/@52.5069,13.2846,11z
+https://shop.example.com/products/item-1234?utm_source=newsletter&utm_medium=email&utm_campaign=spring_sale&ref=home
+https://twitter.com/example/status/1234567890
+https://docs.example.io/en/latest/api/reference.html#section-2
+https://example.net/login?user=anna%40example.com&token=a8f5f167f44f4964&lang=en&page=2
+https://stackoverflow.com/questions/11227809/why-is-it-faster
+https://github.com/example/project/blob/main/src/lib.rs
+https://github.com/example/project/issues/42
+%
+{"id":1,"name":"Anna Smith","email":"anna@example.com","active":true,"created_at":"2024-03-15T09:41:27Z","roles":["admin","user"],"address":{"street":"12 Main Street","city":"London","zip":"90210"}}
+{"status":"success","code":200,"message":"OK","data":{"items":[{"id":"a1","type":"text","value":12.5},{"id":"b2","type":"image","value":null}],"count":2,"next":false},"error":null,"timestamp":1710495687}
+{
+  "name": "example",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  },
+  "location": {
+    "lat": 52.52,
+    "lng": -13.405
+  },
+  "price": 19.99,
+  "enabled": false,
+  "tags": [
+    "red",
+    "blue"
+  ],
+  "url": "https://example.com/images/1.jpg"
+}
+%
+able accept accident activity actually advice afternoon agency alarm alcohol alive allow alone amazing ambulance angry animal ankle announcement annual anyway apart appear approach approved apron argue arm army arrival article ashes asleep assistant attach attack attempt auction audience August aunt author automatic average avoid awake award awful
+background backpack bacon baggage bakery balance balcony ball balloon band bandage barbecue barrel basic bath battle bean bear beard beat beef behavior belong below belt berry biscuit bitter blanket blind blossom boat bone boring borrow boss bottle bottom bowl boy branch brave breakdown breathe breeze brick bride broken broom brother brush bucket buddy builder bulb burn bury bush butcher butterfly
+cage calculator camp campus canal cancel candle candy capital captain careful carpenter carpet carriage carry cartoon carved castle catch cathedral cattle ceiling celebrate cellar cement cemetery ceramic certain certificate chain chair challenge champion channel chapel character charger charity cheap cheerful chef chemist cherry chess chimney choice choir choose cinema circle citizen clever clinic clock cloud coast coat coconut coin colleague collector college colorful column comfort comfortable comment common compare compass competition complain concrete confirm connect cookie copper corner correct corridor costume cottage couch cough council counter couple courage course court courtyard cousin crane crash crazy creek crew crime crispy cross crossing crowd crown cruise cucumber culture cupboard cure curious curtain curve cushion custom cut cute cyclist
+damage damp dance dangerous dark dawn dead deaf deal debt decide deck decorate decoration deeply defend degree delay delicious delight deliver delivery demand dental depart department deposit depth desert deserve dessert detail detergent develop diamond diary difficult dirty disabled disappear discover disease dish district ditch divide diver divorce doctor donate donkey dozen drain drama draw drawer drawing driver driveway drum duck dust
+eager eagle earn earring easily east Easter edge educational effect effort eighteen elbow elderly electric electrician elephant else embassy employee entertainment entire envelope equal equipment escape especially estate everywhere evil exact excellent exchange excited exciting excuse exercise exhibition expect expensive expert expire explain explore extinguisher extra extremely
+fabric factory fail fair fairy faith fall familiar fancy farm farmer farther fashion fasten fault favorite feather February feel fence ferry festival fever field fierce fifteen fifty fight finger fireworks fish fisherman fishing fitness flame flashlight flat flavor flea float flood flow flower fold foot football forbidden force foreign forever forgive fork former fort forty fourteen fox frame freedom freeze freezer frequent fried friend friendship frog frost frozen fuel funny fuse future
+gallon game gardener gather gentle gentleman genuine giant gift ginger glad glue goal goat gold goodbye goose governor grab graduate graduation grain grammar grandmother grandparents grape graph grave gravel gravity greet grill grip grocery grow growth guarantee guard guess guidebook guitar gulf
+habit hail haircut hallway hammer handbag hang happen hardly hardware harvest hate headache heal healthy heart heater heaven heavy hedge helicopter helmet helpful herb hero hide highway hike hiking hire history hobby hole honest hook horn horse hostel household housing hug human humor hungry hunt hunter hurry hurt
+idea identity ignore illegal illness imagine immediately impossible improve inch incident income increase indeed indoor industry injured ink inn innocent inquiry insect instructor instrument interested interesting interior international interview introduce invent iron itself ivory
+jail jam jar jealous jeans jewelry job joke journey joy judge July jump junior justice
+kettle kid kidney kill kind kindergarten king kitten knee knife knit knot knowledge
+labor laboratory lack ladder lady landlord landscape lane laptop laser laugh laundry lawn lawyer layer lazy leader leaf leak leather lecture leg legal legend lemon lend liberty lie linen lion lip liquid listen litter liver lobby locker locksmith lonely loose lose lounge lover loyal luck lucky luggage lung luxury
+machinery mad magazine magic magnet maid mailbox maintain maintenance mall manage management maple marathon marble marine mark marriage mask mass massage master material math matter mattress meadow mean measure meat mechanic medal medieval melt membership memorial mend mess middle midnight midwife mild mill mineral minimum mining minor misery mission mistake mixture mobile modern modest monastery monitor monkey monthly monument mood moon mosque mosquito motor motorcycle mouse mouth movement movie muddy mug muscle mushroom musician mustard mystery
+nail naked narrow nasty nation natural naughty navy nearby nearly neat neck necklace needle neighborhood nephew nervous nest newspaper nice niece noisy noodles normal northern nose noted nowhere nuclear nurse nut
+observe obvious occasion ocean officer opener opera operation operator opinion opportunity opposite orchard orchestra ordinary organic organize origin original ornament orphan ought outdoor outer outfit outlet overnight owe owl oxygen
+pack pad painful paint pair palace pale panel panic parade parish partner passage passenger paste pastry pasture patient patio pattern pause peace peak peanut pearl pedestrian pencil penny pepper performance perfume perhaps permanent permit person petrol pharmacy photograph physical pianist picnic picture pie piece pig pigeon pile pillow pilot pine pink pioneer pipe pirate plain plan planet plastic platform playground pleasant pleasure plenty plow plug plumber pocket poem poison pole police polish polite pond pony poor popcorn porch pork porter positive postcard poster postpone potato pottery pound powerful practical practice pray prefer pregnant preparation prepare prescription presentation president pretty prevent previous priest prince princess principal prison probably process professional professor profit prohibited promise promotion proof proper protect protection proud prove province pumpkin punch puppet pure purple purpose purse puzzle
+quality queen queue quilt quite
+rabbit race radio rail railing rainbow raincoat ramp range rare rather raw razor ready real really reason receptionist recipe recognize recommend record recover reduce refill refrigerator refund refuse region registration regular regret relative relax relaxing reliable remain remark remind remote removal rental repeat reply rescue reservation reserve resident respect respond responsible restore restroom retired ribbon rich ride rifle rinse ripe rise ritual rival robbery robot rock rocket roll romantic roof rope rotten rough round route royal rubber rubbish rude ruin rule ruler runner rural rush rusty
+sack sacred sad saddle safe sail sailor saint salad salary salon sample sand sandals sandwich satisfied sauce saucer sausage scared scarf scary scene scenic scholar scientist scissors scream sculpture seafood season seatbelt secretary seed seem selection sell semester sense sentence separate sergeant serious servant session settle seven seventeen seventy severe sew shadow shake shallow shame shampoo shape shark shave sheep sheet shell shine shiny ship shipment shirt shock shoot shore shorts shoulder shout shovel shower shrimp shut shuttle shy sidewalk sight signal signature silent silk silly silver similar sing singer single sink sister site situation sixteen skate ski skill skin skirt sky sleeve slice slide slight slipper slope slow smart smell smile smoke smooth snack snail snake snowman soap soccer society socks sofa soldier solution solve somebody somewhere sore soul sound sour southern souvenir spare species speech speed spell spend spicy spider spill spinach spirit split sponsor sport spread squirrel stable stadium stage stain stair staircase stamp star statement statue steak steal steam steel steep stem stew stick sticker sticky stomach storage storm story stove strange stranger straw strawberry stream strength stress stretch strict stroller structure student studio study stuff stupid suburb succeed sudden suddenly suggest suit sunflower sunglasses sunlight sunny sunrise sunscreen sunset supermarket supper supply suppose surgery surprise surround survey survive suspect swan swear sweater sweet swimmer swing switch symbol symptom syrup
+tail tailor talent talk tape taste tasty tax taxi teach tear tease teenager telephone telescope television temple temporary tender tennis terrace territory textile theft themselves theory therapy therefore thick thief thin thirsty thirteen thousand thread threat throat throne thumb thunder tide tidy tie tiger tight tile timber tiny tip tire tired tissue toast tobacco toe tomb ton tone tongue tool tooth toothbrush toothpaste top topic torch tough tourism tourist tournament tower toy tractor trade traditional trailer training tram translate trash traveler treat treatment trial triangle tribe trick trouble trousers truck trumpet trunk trust truth try tube tunnel turkey turtle twin typical
+ugly unable uncle underground understand underwear unemployed uniform union unique universe unlock unusual upon upper upset urban urgent useful useless usual usually
+vacancy vacation vacuum valuable variety various vegetarian vehicle vein veterinarian victim victory village violin visible vision visitor vital vocabulary volcano volleyball volume vote
+wage waist wake wall wallet wardrobe warehouse warm waste waterproof wave wax weak wealth weapon weed weekday weigh weight weird west western whale wheel wheelchair whenever wherever whether whisper whistle whoever whole wide widow wild wildlife wind windmill wing winner wipe wire wise wish wolf wonder wool workshop worm worried worry worse worth wound wrap wreck wrist wrong
+yell yogurt youth zero zoo
+%
+die Adresse, das Alter, der Anfang, das Angebot, der Anruf, die Antwort, der Apfel, die Arbeit, der Arzt, die Aufgabe, das Auge, der Ausflug, der Ausgang, die Ausstellung, die Bäckerei, der Baum, das Beispiel, der Beruf, die Bestellung, das Bett, die Bewerbung, das Bild, der Bruder, der Brief, die Brücke, das Dorf, der Durst, die Ecke, der Empfang, die Ernte, die Fähre, der Fahrer, die Farbe, der Fehler, die Ferien, das Feuer, der Fisch, die Flasche, das Fleisch, der Flughafen, der Fluss, der Freund, die Freundin, der Frühling, der Fuß, die Gabel, der Gast, das Gebäude, das Geld, das Gemüse, das Gerät, das Gesicht, die Gewohnheit, das Glas, die Größe, die Gruppe, der Hafen, die Hälfte, die Hand, das Handy, der Herbst, das Herz, der Himmel, die Hitze, der Hof, das Holz, der Hunger, die Insel, der Junge, der Kaffee, das Kind, die Klasse, der Koffer, die Kosten, die Kraft, das Krankenhaus, die Kuh, die Kunst, das Land, das Leben, der Lehrer, die Leute, der Löffel, die Luft, das Mädchen, der Markt, die Maschine, das Meer, das Messer, die Miete, die Minute, der Mittag, die Möbel, der Monat, die Mutter, der Nachbar, die Natur, der Ort, die Pause, das Pferd, die Pflanze, die Polizei, der Regen, die Reparatur, das Schiff, der Schirm, das Schloss, der Schnee, der Schrank, die Schule, die Schwester, die Seite, der Sohn, die Sonne, die Sprache, der Stein, die Straße, der Strom, der Stuhl, die Suppe, die Tasche, die Tasse, der Tee, der Teil, das Tier, die Tochter, der Tod, der Topf, der Turm, die Übung, der Umzug, der Unfall, der Unterricht, der Vater, die Verbindung, der Verein, der Verkehr, die Versicherung, der Vogel, der Vorschlag, die Wand, das Wasser, der Wein, die Welt, die Werkstatt, das Wetter, die Woche, das Wort, der Wunsch, die Wurst, der Zahn, das Zeichen, die Zeitung, das Zelt, das Ziel, die Zukunft
+abholen, anfangen, ankommen, antworten, arbeiten, aufstehen, bauen, bedeuten, beginnen, bekommen, benutzen, besuchen, bezahlen, bleiben, bringen, danken, denken, dürfen, einladen, entdecken, entscheiden, erklären, erzählen, fahren, fallen, fangen, fehlen, fliegen, fühlen, gehören, geschehen, gewinnen, glauben, hängen, heißen, helfen, hören, kennen, kochen, kommen, kosten, lachen, lassen, laufen, legen, lernen, lesen, liegen, machen, meinen, merken, müssen, nehmen, nennen, öffnen, passieren, probieren, putzen, rechnen, reden, reparieren, schicken, schlafen, schneiden, schwimmen, setzen, singen, sitzen, sollen, sprechen, springen, stehen, stellen, suchen, tanzen, tragen, treffen, trinken, tun, verlieren, versprechen, verstehen, versuchen, wachsen, warten, waschen, wechseln, wissen, wohnen, zahlen, zeigen
+beide, besonders, besser, billig, böse, breit, bunt, dafür, damals, dann, deshalb, deutlich, dick, draußen, dreißig, dunkel, dünn, einfach, einige, einmal, endlich, eng, erst, falsch, fertig, fleißig, früh, fünf, gegen, gelb, gemeinsam, genau, genug, gerade, gestern, gesund, gleich, glücklich, groß, grün, hart, häufig, hinten, hoch, hübsch, irgendwo, jeder, jemand, jetzt, jung, kalt, kaputt, klar, klein, klug, krank, langsam, laut, leer, leicht, leise, letzte, manchmal, mehr, meistens, möglich, müde, mutig, nass, neben, nett, nichts, niemals, notwendig, oben, obwohl, oft, ohne, plötzlich, pünktlich, reich, richtig, rot, rund, sauber, schlecht, schließlich, schmal, schnell, schwarz, schwer, sechs, sehr, selten, sicher, sieben, sogar, spät, stark, süß, täglich, teuer, tief, trocken, trotzdem, überall, unten, viele, voll, vorne, vorher, wahr, während, warum, weich, weil, weit, wenig, wichtig, zehn, ziemlich, zufrieden, zurück, zusammen, zwanzig, zwei, zwischen
+%
+l'adresse, l'âge, l'aide, l'air, l'ami, l'arbre, l'argent, l'arrêt, l'atelier, l'avion, le bateau, le bâtiment, le bois, la boîte, la bouteille, le bras, le bruit, le bureau, le cadeau, la campagne, le chapeau, le chemin, la chemise, le cheval, les cheveux, le ciel, le cœur, le coin, la commande, le concours, le conseil, la couleur, le couteau, la cuisine, le début, le dîner, la douleur, le droit, l'école, l'église, l'enfant, l'équipe, l'escalier, l'étoile, l'exemple, la faim, la femme, la fenêtre, la feuille, le feu, la fille, la fleur, la forêt, le frère, le froid, le gâteau, les gens, le goût, la guerre, l'heure, l'histoire, l'hiver, l'homme, l'hôpital, l'île, le jeu, la journée, le jouet, le lac, la leçon, le lit, le livre, la lumière, le mari, le marché, le médecin, la mère, le métier, la moitié, le monde, le mur, l'oiseau, l'ombre, l'ordinateur, le pays, la peinture, la peur, la pièce, le pied, la plage, la pluie, le plat, le poisson, le pont, le printemps, le quartier, la réponse, le repas, le rendez-vous, la rivière, la robe, la semaine, le soleil, la sœur, le sommeil, le tableau, la terre, la tête, le travail, la vache, le vélo, la vérité, le verre, la viande, la vie, le village, la ville, le vin, le visage, la voiture, la voix, la vue
+aider, aimer, aller, apprendre, arriver, attendre, avoir, chanter, chercher, choisir, commencer, comprendre, connaître, courir, croire, demander, devenir, devoir, dire, donner, dormir, écouter, entendre, envoyer, essayer, faire, falloir, finir, garder, habiter, jouer, lire, manger, marcher, mettre, mourir, naître, offrir, oublier, ouvrir, parler, passer, payer, penser, perdre, porter, pouvoir, prendre, prêter, promettre, raconter, recevoir, regarder, rencontrer, rentrer, répondre, rester, réussir, rire, savoir, sentir, suivre, tenir, tomber, travailler, traverser, trouver, utiliser, venir, vivre, vouloir
+ailleurs, ainsi, alors, ancien, après, assez, aujourd'hui, aussi, autour, beau, belle, bleu, chaque, cher, cinq, contre, court, déjà, dehors, dernier, depuis, devant, différent, difficile, dix, donc, doux, droite, encore, enfin, ensemble, ensuite, environ, facile, faible, fatigué, faux, fort, gris, haut, heureux, hier, huit, ici, jamais, jaune, jeune, joli, jusque, léger, lent, libre, loin, longtemps, lourd, maintenant, malade, malgré, mauvais, meilleur, mieux, noir, nouveau, parfois, partout, pauvre, pendant, petit, peu, plein, plusieurs, plutôt, pourquoi, premier, presque, prêt, propre, puis, quand, quinze, rapide, rien, rouge, sans, seul, souvent, sûr, surtout, tôt, toujours, toutes, très, triste, trois, trop, vert, vide, vieux, vite, voici
+%
+el aire, la alegría, el amigo, la amiga, el amor, el árbol, el arte, el avión, el baile, el barco, el barrio, la boca, el bosque, el brazo, el caballo, la cabeza, la cama, el camino, el campo, la canción, la cara, la carne, la carretera, el cielo, la cita, el coche, el corazón, la cosa, el cuerpo, el día, el dinero, el edificio, el ejemplo, la enfermedad, la escuela, la esquina, la estrella, la falta, la flor, el frío, el fuego, el gobierno, el grupo, la guerra, el hermano, la hija, el hijo, la historia, la hoja, el hombre, la hora, el invierno, la isla, el juego, el lado, el lago, la lengua, la ley, la libertad, el libro, el lugar, la luz, la madera, la madre, la mano, la mentira, el mercado, la mesa, el miedo, la mitad, la mujer, la música, el número, el ojo, el otoño, la oveja, el padre, el país, la palabra, la pared, la película, la pierna, la piedra, el pie, la playa, la plaza, el pescado, el precio, la primavera, el principio, el pueblo, la razón, el regalo, el reloj, la respuesta, el río, la sangre, la semana, la silla, el sol, la suerte, la taza, el teléfono, el tiempo, la tierra, el trabajo, la uva, la ventana, la verdad, el vestido, la vida, el viento, el vino, la vista, la voz, el zapato
+acabar, aprender, ayudar, bajar, buscar, caer, cambiar, cantar, conocer, contar, correr, creer, dar, deber, decir, dejar, desear, dormir, empezar, encontrar, entender, entrar, enviar, escribir, escuchar, esperar, ganar, gustar, haber, hablar, hacer, jugar, leer, llegar, llevar, mirar, morir, nacer, necesitar, ofrecer, olvidar, pagar, parecer, pasar, pedir, pensar, perder, poder, poner, preparar, probar, quedar, querer, recibir, recordar, reír, romper, saber, sacar, seguir, sentir, servir, subir, tener, terminar, trabajar, traer, usar, vender, venir, viajar, vivir, volver
+además, ahora, alguien, alguno, allí, alto, amarillo, aquí, así, aunque, azul, bajo, barato, bonito, buena, bueno, cada, caliente, casi, cinco, claro, contra, corto, cuando, débil, delante, demasiado, dentro, derecha, desde, después, detrás, difícil, diez, donde, dulce, durante, encima, enfermo, entonces, fácil, frente, fuera, hacia, hasta, hoy, igual, izquierda, joven, juntos, largo, lejos, lento, libre, limpio, luego, malo, mejor, menos, mientras, mismo, mucho, nada, nadie, negro, ninguno, nunca, ocho, otra, peor, pequeño, pobre, poco, primero, próximo, quizás, rápido, rico, rojo, seco, seis, siete, sin, tampoco, tanto, tarde, temprano, tercero, todavía, triste, último, usted, vacío, veinte, verde, viejo
+%
+l'acqua, l'albero, l'amica, l'amico, l'amore, l'anno, l'autunno, la barca, il bagno, la bocca, il bosco, il braccio, il caffè, il campo, i capelli, la carne, il cavallo, il cielo, la colpa, il compito, la cosa, il cuore, la domanda, la donna, l'errore, l'estate, la faccia, il fatto, il figlio, la figlia, la finestra, il fiore, il fiume, il fratello, il freddo, il fuoco, il giorno, il giornale, la giacca, il gioco, la gita, la guerra, l'inverno, l'isola, il lago, il lavoro, la lettera, il letto, il libro, la luce, la macchina, la madre, la mano, il mare, il marito, il medico, il mese, la moglie, il mondo, la montagna, il muro, il naso, la neve, la nuvola, l'occhio, l'ora, l'ospedale, il padre, il paese, la parola, la passeggiata, il pesce, il piatto, il piede, la pioggia, il ponte, il pranzo, la primavera, il problema, il ragazzo, la ragazza, il regalo, la risposta, il sangue, la scarpa, la scuola, la sedia, la settimana, il sogno, il sole, la sorella, la spiaggia, la spesa, la storia, la strada, la tazza, il tavolo, il tempo, la terra, la testa, l'uomo, il vento, la verità, il vestito, il viaggio, la vita, la voce
+abitare, aiutare, amare, andare, aprire, arrivare, ascoltare, aspettare, avere, cadere, cambiare, camminare, cantare, capire, cercare, chiedere, cominciare, comprare, conoscere, correre, credere, dare, dimenticare, dire, diventare, dormire, dovere, entrare, fare, finire, giocare, guardare, imparare, lavare, lavorare, leggere, mandare, mangiare, mettere, morire, nascere, offrire, pagare, parlare, partire, passare, pensare, perdere, piacere, portare, potere, prendere, preparare, provare, ricevere, ricordare, ridere, rimanere, rispondere, salire, scegliere, scendere, scrivere, sembrare, sentire, servire, suonare, tornare, trovare, uscire, vendere, venire, vincere, vivere, volere
+adesso, alcuni, allora, alto, altro, ancora, appena, basso, bello, brutto, buono, cinque, comodo, contento, corto, così, davvero, dentro, destra, dietro, difficile, dieci, dopo, dove, durante, facile, felice, forse, forte, fresco, fuori, già, giallo, giovane, giusto, ieri, infatti, insieme, invece, leggero, lento, libero, lontano, lungo, male, malato, meglio, meno, mentre, migliore, molto, nero, nessuno, niente, nuovo, ogni, otto, perciò, pesante, piccolo, pieno, poco, poi, possibile, povero, primo, proprio, pulito, purtroppo, qualche, qualcuno, quando, quasi, questo, rosso, secondo, sei, senza, sette, sinistra, sopra, spesso, stanco, stesso, strano, subito, tardi, tre, troppo, tutto, ultimo, vecchio, veloce, verde, verso, vero, vuoto
+%
+o amigo, a amizade, o amor, o ano, o ar, a aula, o avião, o banho, o barco, a boca, o braço, a cabeça, a cadeira, a cama, o caminho, a canção, a carne, o carro, o cavalo, o céu, o chão, a chuva, o começo, o copo, a cor, o coração, o corpo, o dinheiro, a doença, o endereço, a escada, a escola, a esposa, a estrada, a estrela, o filho, a filha, o fim, a flor, a floresta, o fogo, a frente, o frio, o garfo, o governo, a história, o homem, a hora, a ilha, a irmã, o irmão, a janela, o jogo, o jornal, o lado, o lago, a lição, o livro, o lugar, a luz, a mãe, a mão, o médico, o medo, a mesa, o mês, a montanha, a mulher, a música, o olho, o pai, o país, a palavra, a parede, o pássaro, o pé, a pedra, o peixe, a pergunta, a pessoa, a ponte, o povo, o preço, a primavera, o problema, o rei, a resposta, o rio, a roupa, o sangue, a saudade, a semana, o sol, o sonho, a sorte, o tempo, a terra, o trabalho, o trem, a verdade, o vento, o verão, a viagem, a vida, o vizinho, a voz
+achar, ajudar, amar, aprender, buscar, cair, cantar, chamar, chegar, colocar, começar, conhecer, conseguir, conversar, correr, dar, deixar, descer, dever, dizer, dormir, encontrar, entender, entrar, enviar, escrever, esperar, falar, fazer, ficar, ganhar, gostar, ir, jogar, ler, levar, mandar, morar, morrer, mostrar, mudar, nascer, olhar, ouvir, pagar, parar, passar, pedir, pegar, pensar, perder, perguntar, poder, pôr, precisar, procurar, querer, receber, responder, saber, sentar, sentir, sorrir, subir, tentar, ter, terminar, trabalhar, trazer, vender, viajar, vir, viver, voltar
+agora, ainda, alguém, algum, alto, amarelo, apenas, assim, azul, baixo, barato, bom, bonito, branco, cada, cedo, cheio, cinco, contra, dentro, devagar, difícil, direita, doce, durante, então, enquanto, esquerda, fácil, forte, fora, igual, jovem, junto, lento, limpo, livre, longe, longo, maior, mal, melhor, menor, menos, mesmo, nada, nenhum, ninguém, nosso, novo, nunca, onde, pequeno, pior, pobre, pouco, próximo, qualquer, quando, quase, quatro, quente, quente, rápido, rico, seco, seis, sem, sete, sozinho, talvez, tanto, tarde, três, triste, último, vazio, velho, verde, vermelho
+%
+het adres, de appel, de auto, het bericht, het bloed, de bloem, de boom, het bord, het bos, de boter, de brug, de broer, de brief, het cadeau, het dier, het dorp, het einde, de fles, het gebouw, het geld, het geluk, het gezin, het glas, de groente, de haven, het hart, de hoek, het hout, het jaar, de jongen, de kamer, de kerk, het kind, de klant, de kleren, de koffie, de koning, het land, het leven, de lucht, de maand, de markt, het meer, het meisje, het mes, de middag, de moeder, de naam, het oog, de oorlog, de ouders, het paard, het plein, de prijs, de regen, de rekening, de rivier, het schip, de sneeuw, de stoel, de straat, de taal, de tafel, de tijd, de trein, de tuin, de vader, de vakantie, de vis, het vlees, de vlieger, de voet, de vogel, de vraag, de vriend, de vrouw, de wereld, het werk, de winkel, het woord, de zee, de ziekte, de zomer, de zon, de zoon, de zus
+beginnen, begrijpen, blijven, brengen, denken, doen, dragen, drinken, geloven, gebeuren, gaan, hangen, hebben, helpen, horen, houden, kennen, kiezen, kijken, kopen, krijgen, kunnen, lachen, leren, lezen, liggen, lopen, maken, moeten, mogen, nemen, noemen, ontmoeten, proberen, rijden, roepen, schrijven, slapen, spelen, spreken, staan, sturen, vallen, verkopen, verliezen, vertellen, vinden, vliegen, voelen, wachten, wassen, wonen, zeggen, zetten, zien, zingen, zoeken, zullen, zwemmen
+achter, altijd, ander, beide, beter, binnen, blauw, blij, boven, breed, daarom, dicht, dik, donker, droog, duur, eerste, eindelijk, elke, fijn, geel, geen, genoeg, gezellig, gezond, gisteren, goed, goedkoop, groen, groot, heel, hier, hoog, iedereen, iemand, iets, jong, klaar, klein, kort, koud, laag, langzaam, leeg, lekker, leuk, maar, makkelijk, meer, meestal, minder, moe, moeilijk, mooi, naast, nat, niemand, niets, nieuw, nooit, ongeveer, oud, rood, samen, schoon, slecht, snel, soms, sterk, stil, tegen, terug, tijdens, toch, tussen, vaak, veilig, verder, volgende, vooral, vroeg, waar, waarom, wanneer, warm, weer, weinig, welke, wit, zacht, zeker, ziek, zoals, zonder, zwaar, zwart
+%
+Adam Ahmed Alan Alexander Ali Alice Amanda Amelia Amy Andrea Andreas Andrew Angela Antonio Ben Benjamin Brian Carla Caroline Catherine Charles Charlotte Christian Christine Claire Daniela David Diego Edward Elisabeth Elizabeth Emily Eric Eva Fatima Felix Florian Francesca Francisco Frank Gabriel Giovanni Hannah Hans Helen Henry Isabella Jacob James Jan Jean Jennifer Jessica Joan Jonathan Jorge José Joseph Juan Julian Karin Karl Kate Katharina Kevin Laura Lars Leo Liam Louis Luca Lucia Luis Lukas Manuel Marc Marco Margaret Mario Mark Martin Mary Matteo Matthew Matthias Max Mia Michelle Miguel Mohamed Monika Nadia Natalie Nicole Nina Noah Oliver Olivia Oscar Pablo Patricia Patrick Paulo Pedro Philip Pierre Rachel Rafael Rebecca Richard Robert Roberto Ryan Samuel Sandra Sebastian Simon Sofia Sophia Stefan Stephanie Stephen Steven Susan Sven Tim Tina Victoria William Yusuf
+Adams Allen Anderson Bailey Baker Becker Bell Bennett Bernard Bianchi Campbell Carter Clark Collins Cooper Costa Cruz Davis Diaz Edwards Evans Fernandez Ferrari Fischer Fernandes Foster Gomez Gonzalez Green Hall Hansen Harris Hernandez Hill Howard Hughes Ivanov Jackson Jensen Johnson Jones Keller King Klein Koch Kumar Larsson Lewis Li Martinez Meyer Mitchell Moore Morgan Morris Murphy Nelson Nguyen Nielsen Parker Patel Perez Peterson Phillips Pereira Ramirez Richter Roberts Robinson Rodriguez Romano Ross Sanchez Santos Schulz Scott Silva Singh Stewart Suzuki Taylor Thomas Thompson Torres Turner Walker Wagner Wang Watson Williams Wolf Wright Yilmaz Young Zimmermann
+Amsterdam Athens Atlanta Austin Bangkok Barcelona Beijing Birmingham Boston Brussels Budapest Buenos Aires Cairo California Cape Town Chicago Cologne Copenhagen Dallas Delhi Denver Dubai Dublin Edinburgh Florida Frankfurt Geneva Glasgow Hamburg Helsinki Hong Kong Houston Istanbul Jakarta Kyiv Lisbon Los Angeles Manchester Melbourne Mexico City Miami Milan Montreal Moscow Mumbai Naples Oslo Osaka Philadelphia Prague Rio de Janeiro Rome San Diego San Francisco São Paulo Seattle Seoul Shanghai Singapore Stockholm Stuttgart Sydney Tel Aviv Texas Tokyo Valencia Vancouver Venice Warsaw Washington Zurich
+Argentina Australia Austria Belgium Brazil Bulgaria Chile China Colombia Croatia Czech Republic Denmark Egypt England Finland France Hungary India Indonesia Ireland Israel Italy Japan Korea Malaysia Mexico Morocco Netherlands New Zealand Nigeria Norway Philippines Poland Portugal Romania Russia Scotland South Africa Sweden Switzerland Thailand Turkey Ukraine Vietnam Wales
+%
+Tervetuloa! Ovi on auki maanantaista perjantaihin kello 9-17. Kiitos käynnistä, ja hyvää päivää! Ole hyvä ja sulje ovi. Tämä ei ole sallittu.
+%
+Üdvözöljük! Nyitva tartás: hétfőtől péntekig 9 és 18 óra között. Kérjük, ne dohányozzon. Köszönjük a megértést! Ez egy nagyon szép nap, és minden rendben van.
+%
+Bine ați venit! Vă rugăm să închideți ușa. Program de luni până vineri, între orele 9 și 18. Mulțumim pentru vizită! Nu este permis fumatul în această clădire.
+%
+Chào mừng bạn đến với nhà hàng của chúng tôi! Vui lòng không hút thuốc. Cảm ơn quý khách. Giờ mở cửa từ 9 giờ đến 22 giờ, mỗi ngày trong tuần.
+%
+Selamat datang! Silakan pindai kode ini untuk melihat menu. Terima kasih atas kunjungan Anda. Dilarang merokok di dalam ruangan. Kami buka setiap hari dari pukul 9 sampai 21.
+%
+ยินดีต้อนรับ กรุณาปิดประตู ขอบคุณค่ะ ห้ามสูบบุหรี่ เปิดทุกวัน เวลา 9.00 น. ถึง 18.00 น.
+%
+आपका स्वागत है। कृपया दरवाज़ा बंद रखें। धूम्रपान करना मना है। यह दुकान हर दिन सुबह नौ बजे से शाम छह बजे तक खुली रहती है। धन्यवाद!
+%
+ברוכים הבאים! אנא סגרו את הדלת. שעות הפתיחה הן מיום ראשון עד יום חמישי, בין 9 ל-17. אסור לעשן כאן. תודה רבה!
+%
+مرحبا بكم! الرجاء إغلاق الباب. ممنوع التدخين في هذا المكان. نحن مفتوحون من الأحد إلى الخميس من الساعة التاسعة صباحا حتى الخامسة مساء. شكرا جزيلا على زيارتكم.
+%
+Καλώς ορίσατε! Παρακαλώ κλείστε την πόρτα. Απαγορεύεται το κάπνισμα. Είμαστε ανοιχτά από Δευτέρα έως Παρασκευή, από τις 9 το πρωί μέχρι τις 6 το απόγευμα. Ευχαριστούμε για την επίσκεψη!
+%
+Hoş geldiniz! Lütfen kapıyı kapatınız. Sigara içmek yasaktır. Çalışma saatleri: pazartesi - cuma 09:00 - 18:00. Ziyaretiniz için teşekkür ederiz. Bugün hava çok güzel, akşam görüşürüz. Menüyü görmek için kodu okutun.
+%
+Vítejte! Zavírejte prosím dveře. Zákaz kouření. Otevírací doba: pondělí až pátek od 9 do 18 hodin. Děkujeme za pochopení. Dnes je velmi pěkný den a všechno je v pořádku. Pro více informací navštivte naše stránky. Vstup na vlastní nebezpečí.
+%
+Velkommen! Husk å lukke døren etter deg. Vi har åpent fra mandag til fredag mellom klokken 9 og 17. Det er ikke lov å røyke her. Takk for besøket! Vi ses i morgen, ha en fin dag. Tillykke med fødselsdagen! Skoene skal stå ved siden af trappen.
+%
+Välkommen! Var vänlig och stäng dörren efter dig. Vi har öppet måndag till fredag klockan 9-18, lördagar till 15. Rökning förbjuden. Tack för besöket! Grattis på födelsedagen, vi ses på fredag. Glöm inte att ta med nycklarna. Det finns kaffe i köket och handdukar i badrummet. Huset byggdes år 1890.
+%
+Ласкаво просимо! Будь ласка, зачиняйте двері. Палити заборонено. Ми працюємо щодня з 9 до 18 години, крім неділі. Дякуємо за розуміння! Це дуже гарний день. Зателефонуйте нам, якщо у вас є питання. Вхід на другому поверсі.
+%
+Witamy! Prosimy zamykać drzwi. Zakaz palenia. Sklep jest otwarty od poniedziałku do piątku w godzinach od 9 do 18, w sobotę do 14. Dziękujemy za wizytę i zapraszamy ponownie! Wszystkiego najlepszego z okazji urodzin! Śniadanie jest o ósmej, a klucze są w kuchni. Uwaga, zły pies! Nie parkować przed bramą. W razie pytań proszę dzwonić pod numer 601 234 567. Zeskanuj kod, aby zobaczyć nasze menu.
+%
+안녕하세요! 저희 가게에 오신 것을 환영합니다. 영업시간은 오전 9시부터 오후 6시까지입니다. 일요일은 쉽니다. 이곳에서는 담배를 피우지 마세요. 감사합니다. 자세한 내용은 홈페이지를 확인해 주세요. 생일 축하합니다! 내일 봐요.
+%
+欢迎光临！请随手关门。禁止吸烟。营业时间：星期一至星期五，上午九点至下午六点。扫描二维码查看菜单。谢谢您的理解与配合。
+%
+請勿停車。如有任何問題，請與我們聯絡。電話：02-0000-0000。謝謝！
+%
+生日快乐！祝你身体健康，万事如意。我们明天晚上七点在饭店门口见，不要忘了带照片。
+%
+注意安全，请勿靠近。小心台阶。洗手间在二楼左边。请保持安静，不要拍照。这座桥建于一九五七年，全长一千六百米，是我国最重要的桥之一。
+%
+地址：北京市朝阳区建国路88号，联系人：王先生，手机：13800138000。如需更多信息，请访问我们的网站或关注微信公众号。
+%
+いらっしゃいませ。営業時間は午前十時から午後八時まで、定休日は水曜日です。
+%
+ここは禁煙です。ドアを閉めてください。ご協力ありがとうございます。
+%
+お誕生日おめでとうございます!これからも元気でいてくださいね。また明日、駅の前で会いましょう。
+%
+入口は建物の左側にあります。靴を脱いでお入りください。写真を撮らないでください。足元にご注意ください。
+%
+この建物は明治時代に作られたもので、今は小さな博物館になっています。詳しくはホームページをご覧ください。お問い合わせは電話03-0000-0000まで。
+%
+メニューはQRコードからご覧いただけます。ご注文はスタッフにお声がけください。お水はセルフサービスです。
+%
+Добро пожаловать! Пожалуйста, закрывайте за собой дверь. Курить запрещено.
+%
+Мы работаем с понедельника по пятницу с 9 до 18 часов, в субботу до 15. Воскресенье - выходной день. Телефон для справок: 8 (495) 123-45-67.
+%
+С днём рождения! Желаем счастья, здоровья и успехов. Приходи к нам в гости в субботу вечером, будем рады тебя видеть.
+%
+Осторожно, злая собака! Не входить. Машины у ворот не ставить. По всем вопросам обращайтесь к администратору.
+%
+Этот дом был построен в 1902 году. Сейчас здесь находится музей истории города. Билеты можно купить в кассе на первом этаже.
+%
+Привет, я уже дома. Купи, пожалуйста, хлеб, молоко и сыр. Ключи лежат на столе, увидимся завтра. Отсканируйте код, чтобы посмотреть меню.
+%
+Welkom! Houd de deur alstublieft gesloten. Verboden te roken. Wij zijn geopend van maandag tot en met vrijdag van 9.00 tot 18.00 uur, op zaterdag tot 17.00 uur. Bedankt voor uw bezoek!
+%
+Pas op voor de hond! Niet parkeren voor de garage, dag en nacht vrijhouden.
+%
+Gefeliciteerd met je verjaardag! We komen morgen langs met taart. De sleutel ligt onder de mat en het eten staat in de koelkast. Vergeet niet de planten water te geven. Tot ziens, groetjes van Jan en Sanne
+%
+Dit huis is gebouwd in 1642 door een rijke koopman. Tegenwoordig is het een museum over de geschiedenis van de stad. Heeft u vragen? Bel ons of stuur een e-mail. Scan de code voor het menu.
+%
+Bem-vindos! Por favor, feche a porta ao sair. É proibido fumar neste local.
+%
+Estamos abertos de segunda a sexta-feira, das 9h às 18h, e aos sábados até às 13h. Fechado aos domingos e feriados. Agradecemos a sua visita e volte sempre!
+%
+Feliz aniversário! Desejamos muita saúde, paz e felicidade. Um grande abraço de toda a família.
+%
+Cuidado com o cão. Não toque a campainha depois das dez da noite, por favor. Muito obrigada!
+%
+Vende-se apartamento com dois quartos, cozinha e varanda, perto da estação. Mais informações pelo telefone 910 000 000.
+%
+Esta igreja foi construída no século XVIII e é uma das mais antigas da cidade. A entrada é gratuita para crianças. Leia o código para ver a nossa ementa ou o cardápio.
+%
+Oi, tudo bem? Já cheguei em casa. Amanhã a gente se fala. Não esqueça de comprar pão, leite, ovos e café. Beijos!
+%
+Benvenuti! Si prega di chiudere la porta. Vietato fumare. Vietato l'ingresso ai non addetti ai lavori.
+%
+Siamo aperti dal lunedì al venerdì dalle 9 alle 13 e dalle 15 alle 19, il sabato solo la mattina. Chiuso la domenica e nei giorni festivi. Vi aspettiamo!
+%
+Tanti auguri di buon compleanno! Ti vogliamo bene. Un abbraccio da tutti noi, a presto.
+%
+Attenti al cane! Non lasciare la bicicletta davanti al cancello. Per informazioni chiamare il numero 333 000 0000.
+%
+Vendesi appartamento con due camere, cucina abitabile e giardino, vicino alla stazione. Prezzo trattabile.
+%
+Il palazzo fu costruito nel XVI secolo per una famiglia nobile della città. Oggi ospita la biblioteca comunale. Ingresso gratuito per i bambini sotto i dodici anni.
+%
+Ciao, sono arrivato a casa. La cena è in frigo, compra il pane, il latte, le uova e un po' di frutta. Ci sentiamo domani, buona notte! Scansiona il codice per vedere il nostro menù.
+%
+La camera è pronta dalle ore 14. Gli asciugamani puliti sono nell'armadio, la password del WiFi è sulla porta. Grazie mille e buona giornata!
+%
+¡Bienvenidos! Por favor, cierre la puerta al salir. Prohibido fumar. Prohibido el paso a toda persona ajena a la obra.
+%
+Nuestro horario es de lunes a viernes de 9 a 14 y de 17 a 20 horas, sábados de 10 a 14. Cerrado domingos y festivos. ¡Gracias por su visita, vuelva pronto!
+%
+¡Feliz cumpleaños! Te deseamos mucha salud y felicidad. Un abrazo muy fuerte de toda tu familia. ¡Feliz Navidad y próspero año nuevo!
+%
+Cuidado con el perro. No aparcar, salida de vehículos las 24 horas.
+%
+Se alquila piso de tres habitaciones, dos baños, cocina y terraza, cerca de la estación. Interesados llamar al 600 000 000, preguntar por Carmen.
+%
+Este puente fue construido en el siglo XVI y une las dos partes de la ciudad. La entrada al museo es gratuita los domingos. Está prohibido tomar fotografías con flash.
+%
+Hola, ya estoy en casa. La comida está en la nevera. ¿Puedes comprar pan, leche, huevos y fruta? Nos vemos mañana por la mañana, un beso.
+%
+Escanee el código para ver la carta. Si tiene alguna pregunta o necesita ayuda, llámenos o envíenos un mensaje. Estaremos encantados de ayudarle.
+%
+Estimados vecinos: el martes no habrá agua entre las 8 y las 12 por trabajos en la calle. Rogamos disculpen las molestias.
+%
+Bienvenue ! Merci de fermer la porte derrière vous. Défense de fumer. Entrée interdite à toute personne étrangère au service.
+%
+Nous sommes ouverts du lundi au vendredi de 9 h à 12 h et de 14 h à 18 h 30, le samedi jusqu'à 17 h. Fermé le dimanche et les jours fériés. Merci de votre visite et à bientôt !
+%
+Bon anniversaire ! Nous te souhaitons beaucoup de bonheur et une bonne santé. Gros bisous de toute la famille. Joyeux Noël et bonne année !
+%
+Attention au chien. Défense de stationner, sortie de garage jour et nuit.
+%
+À vendre : maison de quatre chambres avec grand jardin, près de la gare et des écoles. Prix à débattre. Pour plus de renseignements, appelez le 06 39 98 01 23.
+%
+Ce château a été construit au XVe siècle par le roi. Il est aujourd'hui ouvert au public et l'entrée est gratuite pour les enfants de moins de douze ans.
+%
+Salut, je suis bien arrivée à la maison. Il y a de la soupe dans le frigo. Est-ce que tu peux acheter du pain, du lait, des œufs et du fromage ? À demain, je t'embrasse.
+%
+Scannez le code pour voir notre carte. Si vous avez des questions ou besoin d'aide, n'hésitez pas à nous appeler ou à nous écrire. L'ascenseur est en panne, veuillez nous excuser pour la gêne occasionnée.
+%
+Le wifi est gratuit et le mot de passe se trouve sur la table. Les serviettes propres sont dans la salle de bains. Veuillez laisser les clés à l'accueil avant votre départ.
+%
+Herzlich willkommen! Bitte ziehen Sie Ihre Schuhe aus. Rauchen verboten. Bitte Türen geschlossen halten.
+%
+Unsere Öffnungszeiten: Montag bis Freitag von 8 bis 18 Uhr, Samstag von 9 bis 13 Uhr. An Sonn- und Feiertagen geschlossen. Vielen Dank für Ihren Besuch, wir freuen uns auf Sie!
+%
+Alles Gute zum Geburtstag! Wir wünschen dir viel Glück, Gesundheit und Erfolg im neuen Lebensjahr. Liebe Grüße von der ganzen Familie. Frohe Weihnachten und einen guten Rutsch ins neue Jahr!
+%
+Vorsicht, bissiger Hund! Einfahrt bitte Tag und Nacht freihalten. Unbefugten ist der Zutritt nicht gestattet. Parken nur für Kunden.
+%
+Zu verkaufen: Kinderwagen, gut erhalten, nur Abholung, Preis 50 Euro VB. Bei Interesse bitte melden unter 0171 3920012.
+%
+Schöne Wohnung zu vermieten, drei Zimmer, Küche, Bad, Balkon, ruhige Lage, nahe der Innenstadt. Ab sofort frei.
+%
+Das Rathaus wurde im 16. Jahrhundert erbaut und nach dem Zweiten Weltkrieg wieder aufgebaut. Heute befindet sich darin das Stadtmuseum. Der Eintritt ist für Kinder unter zwölf Jahren frei.
+%
+Hallo Mama, ich bin gut zu Hause angekommen. Das Essen steht im Kühlschrank. Kannst du bitte noch Brot, Milch, Käse und Obst kaufen? Wir sehen uns morgen Abend, ich freue mich schon!
+%
+Liebe Nachbarn, am Samstag feiern wir Geburtstag, es könnte also etwas lauter werden. Kommt gerne vorbei! Wir haben Ihr Paket angenommen, bitte klingeln Sie im zweiten Stock.
+%
+Einladung zur Hochzeit: Wir heiraten am 12. September um 14 Uhr in der Kirche und feiern danach im Garten. Bitte gebt uns bis Ende Juli Bescheid, ob ihr dabei seid.
+%
+Scannen Sie den Code, um unsere Speisekarte zu sehen. Wenn Sie Fragen haben oder Hilfe brauchen, rufen Sie uns an oder schreiben Sie uns eine Nachricht. Das WLAN-Passwort finden Sie auf dem Tisch.
+%
+Wegen Krankheit bleibt das Geschäft heute leider geschlossen. Der nächste Kurs beginnt am Dienstag um 19 Uhr in der Turnhalle. Bitte Handtuch und Getränk mitbringen.
+%
+Hyvää syntymäpäivää! Nähdään huomenna illalla kotona. Varoitus: vaarallinen alue, pääsy kielletty. Lisätietoja saat numerosta 040 0000000.
+%
+Boldog születésnapot! Holnap este találkozunk az étteremben. Vigyázat, veszélyes terület! Belépni tilos. További információ a honlapunkon.
+%
+La mulți ani! Ne vedem mâine seară acasă. Atenție, zonă periculoasă! Accesul interzis persoanelor neautorizate. Pentru mai multe informații, sunați la numărul de telefon.
+%
+Добре дошли! Моля, затваряйте вратата. Пушенето забранено. Работно време: от понеделник до петък, 9 - 18 часа. Благодарим ви!
+%
+Dobro došli! Molimo zatvorite vrata. Zabranjeno pušenje. Radno vrijeme: ponedjeljak - petak od 9 do 17 sati. Hvala na posjeti! Vidimo se sutra.
+%
+Vitajte! Prosíme, zatvárajte dvere. Zákaz fajčiť. Otváracie hodiny: pondelok až piatok. Ďakujeme za návštevu!
+%
+Benvinguts! Si us plau, tanqueu la porta. Prohibit fumar. Obert de dilluns a divendres. Moltes gràcies per la vostra visita!
+%
+Chúc mừng sinh nhật! Hẹn gặp lại bạn vào ngày mai. Nguy hiểm, không được vào. Mật khẩu wifi ở trên bàn. Để biết thêm thông tin, vui lòng gọi số điện thoại này.
+%
+Selamat ulang tahun! Sampai jumpa besok malam. Awas, lantai licin! Tolong matikan lampu dan jangan lupa kunci pintu. Untuk informasi lebih lanjut, hubungi nomor telepon ini.
+%
+สุขสันต์วันเกิด พบกันพรุ่งนี้ อันตราย ห้ามเข้า สอบถามข้อมูลเพิ่มเติม โทร 02 000 0000 อาหารเช้าอยู่ที่ชั้นหนึ่ง
+%
+जन्मदिन की बहुत शुभकामनाएं! कल शाम को मिलते हैं। सावधान, यहाँ प्रवेश वर्जित है। अधिक जानकारी के लिए इस नंबर पर फ़ोन करें। नाश्ता सुबह आठ बजे मिलता है।
+%
+יום הולדת שמח! נתראה מחר בערב. זהירות, הכניסה אסורה. לפרטים נוספים התקשרו אלינו. ארוחת הבוקר מוגשת בקומה הראשונה, והמפתח נמצא על השולחן.
+%
+عيد ميلاد سعيد! نراك غدا في المساء. احذر، ممنوع الدخول. لمزيد من المعلومات يرجى الاتصال بنا على الرقم التالي. الفطور في الطابق الأول من الساعة السابعة إلى العاشرة. المفتاح على الطاولة.
+%
+Χρόνια πολλά για τα γενέθλιά σου! Θα τα πούμε αύριο το βράδυ. Προσοχή, κίνδυνος! Απαγορεύεται η είσοδος. Για περισσότερες πληροφορίες καλέστε στο τηλέφωνο. Τα κλειδιά είναι πάνω στο τραπέζι και το πρωινό στον πρώτο όροφο.
+%
+Doğum günün kutlu olsun! Yarın akşam evde görüşürüz. Dikkat, tehlikeli bölge! Girilmez. Daha fazla bilgi için bizi arayınız. Anahtarlar masanın üzerinde. Çocukların yanında bir yetişkin bulunmalıdır. Köprü on dokuzuncu yüzyılda yapıldı.
+%
+Všechno nejlepší k narozeninám! Uvidíme se zítra večer doma. Pozor, nebezpečí úrazu! Nepovolaným vstup zakázán. Klíče leží na stole v kuchyni, snídaně je v prvním patře. Most byl postaven v devatenáctém století.
+%
+Advarsel! Livsfare, adgang forbudt. Morgenmaden serveres mellem klokken 7 og 10 på første sal. Broen blev bygget i det nittende århundrede. Kan du købe mælk, brød, æg og ost på vej hjem? Vi glæder os til at se jer, kærlig hilsen Mette og Lars. For mere information, ring til kontoret.
+%
+Varning! Livsfara, tillträde förbjudet. Frukosten serveras på bottenvåningen mellan 7 och 10. Kyrkan byggdes på tolvhundratalet och är öppen för besökare varje dag under sommaren. Kan du köpa mjölk, bröd, ägg och smör på vägen hem? Barn måste vara i sällskap med en vuxen. För mer information, ring oss eller besök vår hemsida. Kram från mormor och morfar.
+%
+Увага! Небезпечна зона, стороннім вхід заборонено. З днем народження! Бажаємо щастя та здоров'я. Побачимося завтра ввечері вдома. Ключі лежать на столі, сніданок з сьомої до десятої. Цей міст збудували в дев'ятнадцятому столітті. Купи, будь ласка, хліб і молоко.
+%
+Uwaga! Teren budowy, wstęp wzbroniony. Winda nieczynna, proszę korzystać ze schodów. Przepraszamy za utrudnienia.
+%
+Kup proszę mleko, chleb, jajka, ser i masło. Wrócę wieczorem, do zobaczenia jutro! Buziaki, mama
+%
+Kościół został zbudowany w czternastym wieku i jest jednym z najstarszych zabytków miasta. Zwiedzanie codziennie oprócz poniedziałku. Dzieci tylko pod opieką dorosłych.
+%
+Sprzedam mieszkanie, trzy pokoje z kuchnią, blisko dworca. Zapraszamy na spotkanie w sobotę o godzinie dziesiątej. Hasło do sieci znajduje się na odwrocie karty.
+%
+주의! 위험하니 들어가지 마세요. 엘리베이터가 고장 났습니다. 계단을 이용해 주세요. 불편을 드려 죄송합니다. 비밀번호는 책상 위에 있습니다. 우유하고 빵을 사 오세요. 아이들은 어른과 함께 있어야 합니다. 이 다리는 19세기에 만들어졌습니다.
+%
+电梯维修中，请走楼梯。给您带来不便，敬请谅解。
+%
+无线网络密码在桌子上。早餐时间是早上七点到十点，在一楼餐厅。退房请把钥匙放在前台。
+%
+妈妈，我到家了。你回来的时候买一点牛奶、面包、鸡蛋和水果，好吗？晚上一起吃饭。
+%
+本馆免费开放，每周二休息。儿童须由成人陪同。馆内禁止使用闪光灯，展品请不要用手摸。
+%
+出租：两室一厅，近地铁站，交通方便，价格面议。请打电话联系李小姐。
+%
+扫一扫，关注我们，获得优惠券。老人、学生半价。新店开业，全部商品八折！
+%
+エレベーターは故障中です。階段をご利用ください。ご迷惑をおかけして申し訳ございません。
+%
+Wi-Fiのパスワードはテーブルの上にあります。朝食は七時から十時まで、二階のレストランでどうぞ。チェックアウトは十一時までにお願いします。
+%
+お母さん、今から帰ります。牛乳とパンと卵を買って行きますね。
+%
+危険ですので、中に入らないでください。お子様は必ず大人の方と一緒にご利用ください。ごみは持ち帰りましょう。
+%
+本日は雨のため中止になりました。次の会は十一月五日(土)です。皆さんのご参加をお待ちしております。
+%
+Внимание! Опасная зона, посторонним вход воспрещён. Дети только в сопровождении взрослых.
+%
+Лифт временно не работает. Приносим извинения за неудобства. Пароль от сети написан на обратной стороне карточки.
+%
+Мама, я пришёл из школы и ушёл гулять. Суп стоит в холодильнике. Не забудь полить цветы и позвонить бабушке!
+%
+Церковь построена в семнадцатом веке из белого камня и сохранилась почти без изменений. Художник родился в деревне недалеко отсюда. Холст, масло, 1889.
+%
+Продаётся квартира, три комнаты, рядом с метро. Сдаю комнату на лето. Приглашаем на работу продавца, график гибкий, оплата каждую неделю.
+%
+Собрание жильцов состоится в четверг, 14 марта, в семь часов вечера. Приглашаем всех желающих! Начало концерта в 19:00.
+%
+Let op! Lift buiten gebruik, neem de trap. Onze excuses voor het ongemak. Kinderen alleen onder begeleiding van een volwassene.
+%
+Verse groenten, brood, kaas en melk van eigen boerderij. Betalen kan ook met de telefoon. Gelieve uw fiets hiernaast te plaatsen.
+%
+Het feest begint zaterdagavond om acht uur bij ons thuis. Neem een warme trui mee, want we zitten buiten rond het vuur. Laat even weten of je komt!
+%
+Te huur: ruim appartement met twee slaapkamers, balkon en berging, vlak bij het centrum en het station. Gratis af te halen, moet wel vandaag weg.
+%
+Elevador avariado, utilize as escadas. Pedimos desculpa pelo incômodo. Perigo, não ultrapasse esta linha.
+%
+O café da manhã é servido das 7h às 10h no primeiro andar. A senha do wi-fi fica atrás da porta. Deixe a chave na portaria antes de sair.
+%
+Proibido estacionar, sujeito a reboque. Crianças devem estar acompanhadas de um adulto. Mantenha a cidade limpa, jogue o lixo na lixeira.
+%
+Convidamos todos para o jantar de sábado, dia 22 de março, às oito da noite. Traga uma sobremesa ou uma garrafa de vinho. Contamos com vocês!
+%
+Procura-se cachorro preto de porte médio, atende pelo nome de Bob. Recompensa! Quem souber de alguma coisa, ligue ou mande mensagem.
+%
+A árvore foi plantada há mais de cem anos e hoje dá sombra a toda a praça. O pintor nasceu nesta rua em 1871 e viveu aqui até à morte.
+%
+Lave as mãos com água e sabão. Beba bastante água, use protetor solar e boas férias! Preciso de ajuda para trocar a lâmpada da cozinha.
+%
+Ascensore guasto, usare le scale. Ci scusiamo per il disagio. Pericolo di morte, alta tensione, non toccare i fili.
+%
+Sabato prossimo facciamo una festa in giardino, inizio alle venti. Portate qualcosa da bere e un maglione caldo. Fateci sapere se venite!
+%
+È severamente vietato gettare rifiuti. Tenere i cani al guinzaglio. I bambini devono essere accompagnati da un adulto. Silenzio, per favore.
+%
+Smarrito gatto bianco con occhi azzurri, risponde al nome di Romeo. Ricompensa a chi lo trova. Telefonare anche la notte.
+%
+Olio su tela, 1634. Dono della famiglia del pittore. La fontana risale all'epoca romana ed è alimentata da una sorgente sotterranea.
+%
+Affittasi stanza luminosa a studentessa, vicino all'università, spese incluse. Cerchiamo cameriere con esperienza per la stagione estiva.
+%
+Formaggio, prosciutto, pomodori, aglio, basilico, farina, zucchero, sale, carta igienica, detersivo per i piatti
+%
+Il treno per Firenze parte dal binario quattro alle nove e un quarto. Ricordati i biglietti, l'ombrello e le medicine del nonno!
+%
+Ascensor averiado, utilice las escaleras. Lamentamos las molestias. Peligro de muerte, alta tensión.
+%
+El sábado hacemos una fiesta en el jardín a partir de las nueve de la noche. Trae algo de beber y ropa de abrigo. ¡Avísanos si vienes!
+%
+No tirar basura. Perros siempre con correa. No se permite la entrada con comida o bebida. Silencio, por favor. Respete las plantas.
+%
+Perdido gato blanco de ojos azules, responde al nombre de Luna. Recompensa a quien lo encuentre. Cualquier información será bienvenida.
+%
+Óleo sobre lienzo, 1656. Donación de la familia del pintor. La fuente es de época romana y el agua viene de la montaña.
+%
+Se necesita camarero con experiencia para la temporada de verano. Alquilo habitación luminosa a estudiante, cerca de la universidad, gastos incluidos.
+%
+Queso, jamón, tomates, ajo, cebolla, aceite, harina, azúcar, sal, arroz, pollo, papel higiénico, jabón
+%
+El desayuno se sirve en la planta baja. Deje las llaves en la recepción antes de irse. Lávese las manos con agua y jabón antes de comer.
+%
+El tren sale del andén cuatro a las nueve y cuarto. Acuérdate de los billetes, el paraguas y las medicinas del abuelo. ¡Buen viaje!
+%
+Ascenseur hors service, empruntez l'escalier. Danger de mort, haute tension. Il est interdit de jeter des ordures.
+%
+Samedi prochain, nous faisons une fête dans le jardin à partir de vingt heures. Apportez quelque chose à boire et un pull chaud. Dites-nous si vous venez !
+%
+Les chiens doivent être tenus en laisse. Les enfants restent sous la surveillance de leurs parents. Silence, merci. Respectez la nature et ne cueillez pas les fleurs.
+%
+Perdu chat blanc aux yeux bleus, répond au nom de Félix. Récompense à qui le retrouve. Appelez-moi même tard le soir.
+%
+Huile sur toile, 1862. Don de la famille du peintre. La fontaine date de l'époque romaine et son eau vient de la montagne voisine.
+%
+Cherche serveur avec expérience pour la saison d'été. Loue chambre lumineuse à étudiante, proche de l'université, charges comprises.
+%
+Fromage, jambon, tomates, ail, oignons, huile, farine, sucre, sel, riz, poulet, papier toilette, savon, yaourts
+%
+Le train part du quai numéro quatre à neuf heures et quart. N'oublie pas les billets, le parapluie et les médicaments de papi. Bon voyage !
+%
+Cet appareil est en panne, un réparateur passera mardi matin. Tirez la porte vers vous et tournez la clé deux fois à gauche.
+%
+Vente de légumes frais, de miel et de confiture directement à la ferme, tous les mercredis après-midi. Paiement en espèces ou par carte.
+%
+Außer Betrieb! Der Techniker kommt am Mittwoch. Wir entschuldigen uns für die Unannehmlichkeiten. Lebensgefahr, Hochspannung!
+%
+Nächsten Sonntag grillen wir ab 17 Uhr bei uns auf der Terrasse. Bringt gute Laune, einen Salat und eine warme Jacke mit. Sagt kurz Bescheid, wer kommt!
+%
+Hunde sind an der Leine zu führen. Kein Zutritt mit Eis oder Getränken. Müll bitte in die Tonne werfen. Ruhe bitte, Prüfung! Spielen auf eigene Gefahr.
+%
+Entlaufen: weißer Kater mit blauen Augen, hört auf den Namen Felix. Finderlohn! Über jeden Hinweis sind wir dankbar, auch nachts anrufen.
+%
+Öl auf Leinwand, 1818. Geschenk der Familie des Malers. Der Brunnen stammt aus römischer Zeit und wird von einer Quelle im Berg gespeist.
+%
+Aushilfe gesucht: Kellner mit Erfahrung für die Sommersaison, gute Bezahlung. Helles Zimmer an Studentin zu vermieten, Nebenkosten inklusive.
+%
+Käse, Schinken, Tomaten, Knoblauch, Zwiebeln, Öl, Mehl, Zucker, Salz, Reis, Nudeln, Joghurt, Butter, Toilettenpapier, Seife, Waschmittel
+%
+Der Zug fährt um Viertel nach neun von Gleis vier ab. Vergiss die Fahrkarten, den Regenschirm und Opas Medikamente nicht. Gute Reise!
+%
+Ziehen, nicht drücken! Schlüssel zweimal nach links drehen. Heizung nachts bitte herunterdrehen, Fenster schließen und Licht ausmachen.
+%
+Der Wanderweg ist etwa zwölf Kilometer lang und führt durch den Wald zum See. Unterwegs gibt es eine Hütte, dort kann man etwas essen. Im Winter wird nicht geräumt.
+%
+Kursraum 3 im Untergeschoss, zweite Tür rechts. Anmeldung an der Rezeption oder online. Teilnahme kostenlos, Spenden willkommen. Die Führung dauert ungefähr eine Stunde.
+%
+Lieber Papa, danke für das schöne Wochenende! Die Kleine redet immer noch von den Schafen. Gib Mama einen Kuss von uns, bis bald.
+%
+Welcome! Please take off your shoes before you come in.
+%
+Please do not disturb. Thank you!
+%
+Please keep this door closed at all times.
+%
+Please wash your hands before returning to work.
+%
+Please keep off the grass.
+%
+Please turn off the lights when you leave.
+%
+Please do not feed the animals.
+%
+No smoking. No parking. No entry. No dogs allowed.
+%
+Private property. Keep out! Trespassers will be prosecuted.
+%
+Warning! High voltage. Danger of death.
+%
+Caution: wet floor. Watch your step.
+%
+Attention: this area is under video surveillance.
+%
+In case of emergency, break the glass and call 911. Do not use the elevator in case of fire.
+%
+Sorry, we are closed. Our opening hours are Monday to Friday from 9 a.m. to 6 p.m., Saturday from 10 a.m. to 2 p.m., closed on Sundays and public holidays.
+%
+We will be back in 15 minutes.
+%
+Out of service. We apologize for any inconvenience and are working to fix the problem.
+%
+The restrooms are at the end of the hall on the left.
+%
+Scan the code to see our menu, order and pay from your table.
+%
+Scan me to visit our website, follow us on social media and get a free coffee with your next order.
+%
+Did you enjoy your meal? We would love to hear from you! Please leave us a review on Google.
+%
+Thank you for shopping with us! Use the code THANKYOU15 for 15% off your next purchase. Free shipping on orders over $50.
+%
+Thank you for your purchase. If you are not happy with your product, you can return it within 30 days.
+%
+Handmade with love in Portland, Oregon. 100% cotton. Machine wash cold, do not bleach, tumble dry low.
+%
+Ingredients: wheat flour, water, sugar, vegetable oil, eggs, salt, yeast. Contains gluten. May contain traces of nuts, milk and soy. Store in a cool, dry place. Best before: see lid.
+%
+Take one tablet twice a day with food. Keep out of reach of children.
+%
+Lost dog! Her name is Luna, she is a small brown dog with a white spot on her chest and a blue collar. She was last seen on Sunday morning near the park. If you have seen her, please call me at 555-0137. Thank you so much!
+%
+Found cat, black, friendly, no collar. Please contact Maria at 555-0192.
+%
+If found, please return to: Peter Jones, 24 Hill Street, or call +44 7700 900456. Reward!
+%
+For sale: 2015 Honda Civic, 80,000 miles, one owner, good condition, $6,500 or best offer. Call or text Mike.
+%
+Garage sale this Saturday from 8 to 1! Furniture, toys, books, tools and more.
+%
+Apartment for rent: 2 bedrooms, 1 bathroom, large kitchen, close to public transport. Available from May 1st. No pets, please.
+%
+Free to a good home! Everything works, just pick it up.
+%
+Help wanted. Part-time, flexible hours, no experience needed. Apply inside or send your resume to jobs@example.com.
+%
+Happy birthday, Mom! We hope you have a wonderful day. With all our love, Emma, Jack and Lily
+%
+Happy anniversary to the best husband in the world. I love you more every day.
+%
+Merry Christmas and a Happy New Year from our family to yours!
+%
+Congratulations on your wedding! Wishing you both a lifetime of love and happiness.
+%
+Will you marry me?
+%
+Get well soon! We miss you at the office.
+%
+Thank you so much for everything. It was great to see you again last weekend, and the kids had a lot of fun.
+%
+You are invited! Please join us for dinner on Saturday, June 14th at 6:30 pm at our place. Please let us know by June 1st if you can come. Bring your friends and family!
+%
+Save the date: Anna and Michael are getting married on September 20, 2025 at the old town hall. Ceremony at 2 pm, dinner and dancing to follow.
+%
+Good morning! I will be home late tonight. There is soup in the fridge and fresh bread on the table. Can you feed the cat and take the dog for a walk? Love you!
+%
+Don't forget to pick up the kids from school at 3:30. See you tonight!
+%
+hey, can you call me back when you get this? thanks
+%
+i'm on my way, be there in 10 minutes. do you need anything from the store?
+%
+ok sounds good, see you tomorrow at the airport. don't forget your passport lol
+%
+Sorry I missed you. I left the package with your neighbor at number 14.
+%
+To do: call the bank, pay the electricity bill, book the flight, buy a present for Dad, clean the car
+%
+Groceries: milk, bread, cheese, chicken, onions, carrots, potatoes, bananas, orange juice, coffee, pasta, olive oil, toilet paper
+%
+Box 5: books, photo albums, bedroom lamp. Handle with care!
+%
+Kitchen - plates and cups. This side up. Fragile!
+%
+Welcome to our home! The WiFi password is on the back of this card. Check-in is from 3 pm, check-out until 10 am. Clean towels and sheets are in the closet upstairs. Please put the garbage in the blue bin outside, and leave the keys on the table when you go. If you need anything, just send us a message. We hope you enjoy your stay!
+%
+How to use the coffee machine: 1. Fill the tank with water. 2. Put a cup under the spout. 3. Press the button and wait until the light turns green.
+%
+Turn the key to the right and push the door hard.
+%
+The washing machine is in the basement. Please remove your clothes when it is finished and clean the filter.
+%
+This tree was planted in 1920 to honor the soldiers who died in the First World War. It is one of the oldest trees in the city.
+%
+The bridge was built between 1885 and 1889 and connects both sides of the river. It was destroyed during the war and rebuilt in 1951.
+%
+Vincent van Gogh (1853-1890), The Garden, 1888. Oil on canvas, 72 x 91 cm. Private collection.
+%
+Portrait of a young woman. Bronze, about 1910. Purchased with the support of the Friends of the Museum in 2006.
+%
+You are here. The trail is 5 miles long and takes about three hours. Bring enough water, wear good shoes and stay on the path. Dogs must be kept on a leash. Take only pictures, leave only footprints.
+%
+This beautiful bird lives in the forests of South America and eats fruit, seeds and small insects. The female lays two eggs in spring.
+%
+Plant in full sun or partial shade. Water regularly, but do not let the roots stand in water. Flowers from June to September.
+%
+Bus 42 leaves every 20 minutes from the stop across the street. The last train to the city is at 11:45 pm.
+%
+Your appointment is on Wednesday, March 5 at 10:15 am with Dr. Lee. Please arrive 10 minutes early and bring your insurance card.
+%
+Meeting notes, Thursday: Tom will finish the report by next week. Lisa asks about the new contract. We need two more chairs for the conference room.
+%
+Hello everyone, the class on Tuesday evening has been cancelled because our teacher is sick. The next lesson will take place on November 12. Sorry for the short notice!
+%
+Dear neighbors, we are having a party on Friday night, so it might get a little loud. If it bothers you, just come over and join us for a drink!
+%
+Dear guests, breakfast is served between 7 and 10:30 in the restaurant on the ground floor. The pool and the gym are open until 9 pm.
+%
+Community meeting on Monday, October 6th at 7 pm in the school library. Free admission, everybody is welcome.
+%
+Live music every Friday and Saturday night! Happy hour from 4 to 6. Cold beer, good wine and the best burgers in town.
+%
+Congratulations, you found the first clue! The next one is hidden under the big stone behind the church.
+%
+The secret code is 7294. Don't tell anyone!
+%
+The only way to do great work is to believe that you can. Never give up on your dreams.
+%
+In loving memory of our dear father and grandfather, who left us far too soon. You will always be in our hearts. 1938 - 2019
+%
+Thanks for your help! Please return the tools to the shed when you are done, and lock it.
+%
+Hello, my name is Alex and I am 8 years old. I have a food allergy. If I am lost, please call my mother: 555-0164.
+%
+Push to open. Pull to close. Mind the gap. Mind your head!
+%
+Swim at your own risk. No lifeguard on duty. No diving, no running, no glass bottles.
+%
+Hard hat area. Authorized personnel only. Safety glasses must be worn beyond this point.
+%
+Beware of the dog. Visitors must report to reception. Deliveries at the rear entrance.
+%
+Employees only. Cash or card accepted. No refunds without a receipt. Shoplifters will be prosecuted.
+%
+Fire exit, keep clear. Assembly point: car park behind the building.
+%
+Road closed ahead, follow the diversion signs. Slippery when wet.
+%
+Quiet please, exam in progress. Phones must be switched off.
+%
+Now hiring drivers, cleaners and kitchen staff! Good pay, great team, immediate start.
+%
+Grand opening on Thursday! First hundred customers receive a free tote bag. Balloons and face painting for kids.
+%
+Two for one on all pizzas every Wednesday after 5. Dine in only, cannot be combined with other offers.
+%
+Today's specials: tomato soup with garlic bread, grilled salmon with rice, chocolate cake with vanilla ice cream. Ask your waiter about allergens.
+%
+Bake at 180 degrees for 35 minutes, until golden brown. Let cool before cutting. Mix the flour, baking powder and sugar, then stir in the melted butter and the beaten eggs.
+%
+Light roast coffee from Ethiopia with notes of peach, honey and jasmine. Roasted on March 4, best within six weeks.
+%
+Dry red wine, vintage 2019, 13.5% vol. Pairs well with lamb, mushrooms and aged cheese.
+%
+Batteries not included. Adult assembly required. Not suitable for children under 36 months due to small parts, choking hazard.
+%
+Charge fully before first use. Hold the power button for three seconds until the blue light blinks, then select the speaker in your phone's Bluetooth settings.
+%
+Watch the video to learn how to assemble your new shelf. You need a screwdriver and about twenty minutes. Missing a part? Contact customer service.
+%
+Register your product online within 60 days to extend the warranty to three years.
+%
+Hi Mom, the plane landed safely and the hotel is lovely. Weather is perfect, we already went to the beach twice. Kisses from Lisbon!
+%
+Dear Santa, I have been very good this year. I would like a red bicycle and a puppy.
+%
+Sweetheart, dinner is in the oven, just heat it up. Back around nine. Kiss the little one goodnight for me.
+%
+Can someone cover my shift on Thursday? I have a doctor's appointment and will not be back before noon.
+%
+Sorry for the noise yesterday, our drill is finally back in its box. Here are some cookies as an apology. Your upstairs neighbors
+%
+Parcel for apartment 6B is with the concierge. Ring bell 3 for deliveries.
+%
+Meeting moved from 2 to 4:30, same room. Agenda: hiring, website relaunch, holiday schedule.
+%
+Remember to back up your files, lock your screen and never share your password with anybody.
+%
+Homework for Monday: read chapter 7, answer questions 1 to 5 on page 112 and learn the new words for the spelling test.
+%
+School trip to the science museum on May 22. Packed lunch, rain jacket and signed permission slip required. The coach departs at 8:15 sharp.
+%
+Swimming lessons resume in September. Beginners meet on Tuesdays, advanced swimmers on Thursdays. Register at the front desk.
+%
+Yoga for beginners, small groups, mats provided. First class is free, ten classes for 90 dollars.
+%
+Blood donation, sports hall, Thursday 3 to 7 pm. Every drop counts. Please eat and drink enough beforehand and bring a photo ID.
+%
+Volunteers needed to clean up the beach! Gloves and bags will be provided. Lunch is on us.
+%
+Bring your old laptops, chargers and phones, we recycle them for free. Clothing and shoes are collected separately.
+%
+Adopt me! I am a calm five-year-old beagle who gets along with children and other dogs. Ask the shelter staff about me.
+%
+Missing since Tuesday: tortoiseshell cat, green eyes, chipped, needs medication. Please check your sheds and garages.
+%
+Left behind on the train: a gray umbrella and a child's mitten. Claim them at the information desk.
+%
+Stolen from this rack: green mountain bike with a basket. Any information is welcome, no questions asked.
+%
+Used piano, well maintained, recently tuned, buyer must collect. Asking 400, price negotiable.
+%
+Room available in a shared house, bills included, five minutes' walk from the subway. Nonsmokers preferred. Viewing by appointment.
+%
+Weekend getaway: cabin with fireplace, sauna and lake view, sleeps six. Firewood is stacked beside the shed. Boil the tap water before drinking.
+%
+Turn off the gas, close all windows, empty the dishwasher, strip the beds and take the recycling to the container by the road.
+%
+Living room: lamps, cables, board games. Attic: tent, sleeping bags, suitcase. Bathroom: towels, mirror, hair dryer. Office: printer, folders, receipts 2019-2022.
+%
+Feed the rabbits, collect the eggs, sweep the yard, water the tomatoes in the greenhouse. Vet comes at eleven.
+%
+Tulip bulbs, mixed colors. Plant 10 cm deep in autumn, blooms April to May. Hardy perennial, prefers well-drained soil.
+%
+Red oak, native to eastern North America. Grows up to 28 meters tall and can live for 500 years. Its acorns feed squirrels, deer and jays.
+%
+The lighthouse has guided ships into the harbor since 1857. Keepers lived here with their families until the lamp was automated in 1974. Climb the 142 steps for a view across the bay.
+%
+Here stood the city gate, demolished in 1868 to make way for the railway. The pillars were found during construction work and restored by volunteers.
+%
+This engine pumped water out of the mine and burned two tons of coal every day. Press the button to see it move.
+%
+Born in this house: the poet and painter Clara Winters, 1851-1927. She wrote her most famous novel at the window on the second floor.
+%
+Ancient vase with dancing figures, painted clay, Greece, fifth century BC. Excavated in 1903. On loan from the national museum.
+%
+Emperor penguins huddle together in winter and take turns standing in the center, where it is warmest. Feeding time at the enclosure: 11:30 and 15:00.
+%
+Audio guide: enter the number next to each painting. Press green to play, red to stop. Children's tour starts with number 50.
+%
+Trail difficulty: moderate. Distance 7.4 km, climb 320 m, duration two and a half hours. Turn left at the wooden bridge and follow the yellow markers up to the waterfall.
+%
+High fire danger, no open flames. Rockfall, do not stop here. Avalanche risk level 3. Bears are active in this valley, store food properly.
+%
+Clue number four: count the windows of the town hall, subtract nine and look beneath the bench with that number.
+%
+Knock knock. Who's there? A chicken crossed the road to win a prize. You have been pranked, haha!
+%
+Treasure chest combination: 38-12-25. The map shows only half of the island.
+%
+I knew from the first moment that you were the one. Meet me at the fountain where we had our first kiss, tonight at eight.
+%
+We said yes! Ceremony at noon in the rose garden, lunch afterwards, dress code: summer elegant. Instead of gifts we are saving for our honeymoon.
+%
+It's a girl! Sophie arrived on Tuesday at 4:12 am, 3,250 grams, 51 centimeters. Mother and baby are doing great.
+%
+Retirement party for George on Friday at noon in the cafeteria. After 34 years he finally gets to sleep in. Sign the card at Linda's desk!
+%
+With deepest sympathy. Her kindness and laughter touched everyone who knew her. The funeral will be held privately.
+%
+Be the change. Dream big, work hard, stay humble. Every day is a second chance. Life is better with music.
+%
+yo where are you guys? we got seats near the front, look for the guy with the huge flag
+%
+gonna be late, traffic is terrible. order me a burger and fries pls :) u can start eating
+%
+lol no way!! that's awesome, congrats!!! can't wait to hear all about it <3
+%
+Blood type O negative. Allergic to penicillin. Diabetic, carries insulin. Emergency contact: wife, Karen, 555-0171.
+%
+Medication schedule: blood pressure pill at breakfast, two drops in each eye before bed, vitamin D on Sundays.
+%
+Meter reading 004827, replaced filter, pressure 2.1 bar, next inspection due in October. Signed, R. Novak
+%
+Pump station 3, valve closed for repair. Do not open before contacting the control room, extension 418.
+%
+https://www.google.com/
+%
+https://www.youtube.com/watch?v=Zi_XLOBDo_Y&t=42s
+%
+https://youtu.be/kJQP7kiw5Fk?si=Ab3dE5fGh7
+%
+https://www.youtube.com/@channelname
+%
+https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf
+%
+https://www.instagram.com/p/CxYz12AbCdE/
+%
+https://www.instagram.com/coffee.and.books?igsh=MzRlODBiNWFlZA==
+%
+https://www.facebook.com/profile.php?id=100064512345678
+%
+https://www.facebook.com/groups/gardeners/
+%
+https://www.facebook.com/events/1234567890/
+%
+https://www.tiktok.com/@artist/video/7301234567890123456
+%
+https://x.com/username
+%
+https://www.linkedin.com/company/green-energy-solutions/
+%
+https://www.linkedin.com/in/firstname-lastname-12345678/
+%
+https://www.pinterest.com/pin/123456789/
+%
+https://www.reddit.com/r/programming/comments/abc123/
+%
+https://discord.gg/AbCdEfG
+%
+https://chat.whatsapp.com/K1x2Yz3AbC4DeF5
+%
+https://wa.me/491713920012
+%
+https://wa.me/15551234567?text=Hello%2C%20I%20would%20like%20to%20order
+%
+https://t.me/newschannel
+%
+https://linktr.ee/thebakery
+%
+https://bit.ly/3xYzAbC
+%
+https://tinyurl.com/summer-party
+%
+https://qrco.de/bdXyZ1
+%
+https://goo.gl/maps/AbCdEfGhIjKlMnOp7
+%
+https://maps.app.goo.gl/xYz123AbCdEfGh456
+%
+https://www.google.com/maps/search/?api=1&query=restaurant
+%
+https://www.google.com/maps?q=40.7128,-74.0060
+%
+https://maps.google.com/?q=48.137154,11.576124
+%
+https://maps.apple.com/?ll=37.3349,-122.0090&q=Park
+%
+https://g.page/r/CdEfGhIjKlMnEBM/review
+%
+https://search.google.com/local/writereview?placeid=ChIJN1t_tDeuEmsRUsoyG83frY4
+%
+https://docs.google.com/forms/d/e/1FAIpQLSdXyZ0123456789abcdefghijk/viewform?usp=sf_link
+%
+https://forms.gle/AbC123dEf456GhI78
+%
+https://docs.google.com/document/d/1aBcDeFgHiJkLmNoPqRsTuVwXyZ/edit?usp=sharing
+%
+https://docs.google.com/spreadsheets/d/1AbCdEfGh/edit#gid=0
+%
+https://drive.google.com/file/d/1XyZaBcDeFgHiJkLmNoP/view?usp=sharing
+%
+https://drive.google.com/drive/folders/1a2b3c4d5e6f
+%
+https://photos.app.goo.gl/AbCdEfGhIjKlMnOp6
+%
+https://calendar.google.com/calendar/event?eid=abc
+%
+https://forms.office.com/r/AbCdEfGhIj
+%
+https://1drv.ms/f/s!AbCdEfGh
+%
+https://www.dropbox.com/s/abc123def456/photos.zip?dl=0
+%
+https://play.google.com/store/apps/details?id=com.example.app
+%
+https://apps.apple.com/app/id1234567890
+%
+https://apps.apple.com/de/app/fitness-tracker/id987654321
+%
+https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1a2b3c4d5e6f7890
+%
+https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE
+%
+https://music.apple.com/us/album/the-best-of/1440857781
+%
+https://soundcloud.com/artist/sets/live
+%
+https://us02web.zoom.us/j/87654321098?pwd=aBcDeFgHiJkLmNoPqRsTuVwXyZ01
+%
+https://zoom.us/j/1234567890
+%
+https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc
+%
+https://meet.google.com/xyz-abcd-efg
+%
+https://calendly.com/anna-smith/30min
+%
+https://www.eventbrite.com/e/summer-music-festival-tickets-123456789012
+%
+https://www.meetup.com/book-club/events/298765432/
+%
+https://www.ticketmaster.com/event/0B005E8D
+%
+https://www.amazon.com/dp/B07XJ8C8F5
+%
+https://www.amazon.de/gp/product/B01N5IB20Q/ref=ppx_yo_dt_b_asin_title_o00_s00?ie=UTF8&psc=1
+%
+https://www.amazon.co.uk/review/create-review?asin=B00EXAMPLE
+%
+https://www.ebay.com/itm/123456789012
+%
+https://www.etsy.com/shop/HandmadeGifts
+%
+https://www.etsy.com/listing/987654321/wooden-toy
+%
+https://www.paypal.me/username/10
+%
+https://paypal.me/username
+%
+https://venmo.com/u/username
+%
+https://cash.app/$username
+%
+https://buy.stripe.com/aEU5kD0Qw3
+%
+https://square.link/u/AbCdEfGh
+%
+https://www.gofundme.com/f/help-our-school
+%
+https://www.patreon.com/creator
+%
+https://www.tripadvisor.com/UserReviewEdit-g60763-d123456
+%
+https://www.yelp.com/biz/pizza-house-new-york
+%
+https://www.booking.com/hotel/fr/central.html
+%
+https://www.airbnb.com/rooms/12345678
+%
+https://www.wikipedia.org/
+%
+https://en.wikipedia.org/wiki/United_States
+%
+https://de.wikipedia.org/wiki/Geschichte_der_Stadt
+%
+https://fr.wikipedia.org/wiki/Tour_Eiffel
+%
+https://es.wikipedia.org/wiki/Museo_Nacional
+%
+https://commons.wikimedia.org/wiki/File:View_of_the_old_town.jpg
+%
+https://medium.com/@writer/how-to-build-a-better-team-1a2b3c4d5e6f
+%
+https://newsletter.substack.com/p/what-we-learned-this-year
+%
+https://www.theguardian.com/world/2024/mar/15/title-of-the-article
+%
+https://edition.cnn.com/2024/05/01/business/index.html
+%
+https://www.nhs.uk/conditions/vaccinations/
+%
+https://www.gov.uk/apply-for-a-passport
+%
+https://www.irs.gov/forms-pubs
+%
+https://www.cityofspringfield.gov/parks-and-recreation
+%
+https://www.state.edu/admissions/apply
+%
+https://www.university.ac.uk/library/opening-hours
+%
+https://www.imdb.com/title/tt0111161/
+%
+https://www.dhl.com/global-en/home/tracking.html?tracking-id=1234567890
+%
+https://www.ups.com/track?tracknum=1Z999AA10123456784
+%
+https://tools.usps.com/go/TrackConfirmAction?tLabels=9400100000000000000000
+%
+https://www.fedex.com/fedextrack/?trknbr=123456789012
+%
+https://doi.org/10.1016/j.cell.2020.01.021
+%
+https://arxiv.org/pdf/2005.14165.pdf
+%
+https://www.npmjs.com/package/lodash
+%
+https://pypi.org/project/requests/
+%
+https://crates.io/crates/serde
+%
+https://github.com/user/repo/releases/latest/download/setup.exe
+%
+https://gitlab.com/group/project/-/merge_requests/12
+%
+https://username.github.io/portfolio/
+%
+https://www.surveymonkey.com/r/ABC123D
+%
+https://company.typeform.com/to/AbCdEf
+%
+https://www.canva.com/design/DAFabc/view
+%
+https://www.notion.so/Welcome-1234567890abcdef
+%
+https://vimeo.com/123456789
+%
+https://www.twitch.tv/player
+%
+https://store.steampowered.com/app/730/
+%
+https://www.mcdonalds.com/us/en-us/full-menu.html
+%
+https://www.ikea.com/us/en/assembly_instructions/shelf-unit__AA-123456.pdf
+%
+https://www.apple.com/iphone/
+%
+https://support.microsoft.com/en-us/windows
+%
+https://support.apple.com/en-us/HT201234
+%
+https://support.hp.com/us-en/product/setup-user-guides/
+%
+https://mybusiness.com
+%
+https://www.restaurant-roma.de/speisekarte
+%
+https://www.hotel-alpenblick.at/zimmer-preise/
+%
+https://www.stadtwerke-musterstadt.de/impressum
+%
+https://www.praxis-dr-mueller.de/kontakt.html
+%
+https://www.kirchengemeinde.ch/termine
+%
+https://www.mairie-lyon.fr/actualites/
+%
+https://www.boutique-paris.fr/produits/robe-noire
+%
+https://www.ayuntamiento.es/servicios/turismo
+%
+https://www.tienda.com.mx/ofertas
+%
+https://www.museo.it/biglietti
+%
+https://www.loja.com.br/produto/123
+%
+https://www.gemeente.nl/contact
+%
+https://www.example.co.jp/ja/menu/
+%
+https://www.photographer.com/gallery/wedding?utm_source=qr&utm_medium=print&utm_campaign=business_card
+%
+https://www.brand.com/en-us/shop/women/shoes/?color=black&size=38&sort=price&utm_source=facebook&utm_medium=social&utm_campaign=winter_2024&utm_content=banner&utm_term=boots&fbclid=IwAR0abc&gclid=Cj0KCQiA
+%
+https://shop.brand.com/products/organic-cotton-t-shirt?variant=39876543210&utm_source=qrcode
+%
+https://www.store.com/collections/sale/products/leather-bag
+%
+https://www.store.com/cart?discount=WELCOME10
+%
+https://app.service.io/invite/a1b2c3d4
+%
+https://app.service.com/login?redirect=%2Fdashboard&token=eyJhbGciOi
+%
+https://api.service.com/v2/orders/12345?format=json&limit=50&offset=100
+%
+https://menu.thekitchen.com/table/12
+%
+https://order.burgerhouse.com/?table=7&location=downtown
+%
+https://parking.city.gov/pay?zone=1234
+%
+https://pay.company.com/invoice/INV-2024-0012
+%
+https://tickets.theater.org/event/2025/spring?lang=en&seat=A12
+%
+https://verify.brand.com/?sn=AB12CD34EF
+%
+https://www.realestate.com/homes/123-main-street-3-bedroom-house-for-sale
+%
+https://www.church.org/give
+%
+https://www.school.org/parents/calendar
+%
+https://www.animal-rescue.org/adopt
+%
+https://www.artgallery.com/exhibitions/current
+%
+https://www.dentist.com/book-appointment
+%
+https://www.fitness-studio.com/classes/yoga
+%
+https://www.winery.com/tasting-room
+%
+https://www.travelblog.net/2024/08/ten-days-in-the-mountains/
+%
+https://blog.company.dev/posts/2025-01-20-introducing-our-new-product
+%
+https://docs.company.app/guide/getting-started#install
+%
+https://cdn.company.com/files/user-manual.pdf
+%
+https://www.company.com/downloads/datasheet_v2.pdf?download=true
+%
+https://www.startup.ai/careers
+%
+https://www.flowershop.shop/bouquets
+%
+https://www.nonprofit.org/volunteer/
+%
+https://www.travel.eu/info
+%
+https://www.shop.com.au/about-us
+%
+https://www.cafe.ca/hours
+%
+http://www.oldwebsite.com/index.php?page=home&id=5
+%
+http://192.168.1.1/admin
+%
+http://localhost:3000/
+%
+www.company.com/contact
+%
+HTTPS://WWW.COMPANY.COM/PROMO
+%
+WIFI:T:WPA;S:HomeNetwork;P:mysecretpassword;;
+%
+WIFI:S:Guest WiFi;T:WPA;P:welcome2024;;
+%
+WIFI:T:WPA;S:NETGEAR42;P:sunnyday123;H:false;;
+%
+WIFI:T:nopass;S:Free WiFi;P:;;
+%
+WIFI:S:Linksys 5GHz;T:WPA2;P:Xk7pQ2wR9tLm;H:false;;
+%
+WIFI:T:WPA;S:FRITZ!Box 7530 AB;P:12345678901234567890;;
+%
+WIFI:S:Hotel Guest;T:WPA;P:guest1234;H:true;;
+%
+WIFI:T:WPA;S:Restaurant Free WLAN;P:Pizza2023!;H:false;;
+%
+WIFI:T:SAE;S:Office_5G;P:kR8#vB3nZq;;
+%
+WIFI:S:TP-Link_A1B2;T:WPA;P:87654321;;
+%
+WIFI:T:WEP;S:oldrouter;P:a1b2c3d4e5;;
+%
+WIFI:T:WPA2-EAP;S:eduroam;E:PEAP;PH2:MSCHAPV2;I:user@example.edu;;
+%
+BEGIN:VCARD
+VERSION:3.0
+N:Miller;David;;Mr.;
+FN:David Miller
+ORG:Miller & Sons Construction
+TITLE:Owner
+TEL;TYPE=WORK,VOICE:(212) 555-0147
+TEL;TYPE=CELL:+1 917 555 0163
+EMAIL;TYPE=PREF,INTERNET:david@example.com
+ADR;TYPE=WORK:;;250 Park Avenue;New York;NY;10017;United States of America
+URL:www.example.com
+END:VCARD
+%
+BEGIN:VCARD
+VERSION:3.0
+N:Dupont;Marie;;;
+FN:Marie Dupont
+ORG:Cabinet Dupont
+TITLE:Avocate
+TEL;TYPE=CELL:+33 6 39 98 01 23
+EMAIL:contact@example.fr
+ADR;TYPE=WORK:;;25 rue de la République;Paris;;75001;France
+END:VCARD
+%
+BEGIN:VCARD
+VERSION:4.0
+N:García;Carlos;;;
+FN:Carlos García
+ORG:Instituto Técnico
+TITLE:Director
+TEL;TYPE=work,voice;VALUE=uri:tel:+34-91-000-0000
+TEL;TYPE=cell:+34 600 000 000
+EMAIL:carl@gmail.com
+ADR;TYPE=work:;;Calle Mayor 10;Madrid;;28013;España
+URL:https://www.instituto.es
+END:VCARD
+%
+BEGIN:VCARD
+VERSION:2.1
+N:Weber;Sabine
+FN:Sabine Weber
+ORG:Weber GmbH
+TITLE:Geschäftsführer
+TEL;WORK;VOICE:+49 89 99998123
+TEL;CELL:+49 171 3920012
+TEL;WORK;FAX:+49 89 99998124
+EMAIL;WORK;INTERNET:info@example.de
+ADR;WORK:;;Hauptstraße 5;München;Bayern;80331;Germany
+URL:http://www.example.de
+END:VCARD
+%
+BEGIN:VCARD
+VERSION:3.0
+N:Chen;Emily;;;
+FN:Emily Chen
+ORG:Bright Software
+TITLE:Senior Software Engineer
+TEL;TYPE=CELL:+14155550123
+EMAIL:emily.chen@example.io
+URL:https://www.linkedin.com/in/username
+NOTE:Let's stay in touch!
+END:VCARD
+%
+BEGIN:VCARD
+VERSION:3.0
+N:Wilson;Sarah;Jane;;
+FN:Sarah Jane Wilson
+NICKNAME:Sally
+ORG:Wilson Photography;
+TITLE:Photographer
+TEL:+44 7700 900123
+EMAIL:hello@example.co.uk
+ADR:;;7 Church Road;London;;SW1A 1AA;UK
+BDAY:1990-05-21
+REV:20240315T094127Z
+END:VCARD
+%
+MECARD:N:Smith,Robert;ORG:Smith Consulting;TEL:+12125550199;URL:https://www.example.com;EMAIL:robert@example.com;ADR:100 Broadway, New York, NY 10005;NOTE:Consultant;;
+%
+Michael Brown, Sales Manager
+Phone: +1 (312) 555-0118
+Email: michael.brown@example.com
+www.company.com
+%
+Dr. med. Julia Hoffmann
+Tel.: 030 23125123
+E-Mail: praxis@example.de
+%
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Company//Calendar//EN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:123e4567-e89b-12d3-a456-426614174000@example.com
+DTSTAMP:20240601T080000Z
+DTSTART:20240622T170000Z
+DTEND:20240622T210000Z
+SUMMARY:Summer Party
+DESCRIPTION:Join us for food\, drinks and live music!
+LOCATION:Town Hall\, 1 Market Square
+STATUS:CONFIRMED
+END:VEVENT
+END:VCALENDAR
+%
+BEGIN:VEVENT
+SUMMARY:Team meeting
+DTSTART;TZID=Europe/London:20250107T100000
+DTEND;TZID=Europe/London:20250107T110000
+LOCATION:Conference Room B
+RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20251231T000000Z
+BEGIN:VALARM
+TRIGGER:-PT15M
+ACTION:DISPLAY
+END:VALARM
+END:VEVENT
+%
+BEGIN:VEVENT
+SUMMARY:Birthday party
+DTSTART;TZID=America/New_York:20250815T150000
+DTEND;TZID=America/New_York:20250815T180000
+LOCATION:Our house
+END:VEVENT
+%
+BEGIN:VEVENT
+SUMMARY:Holiday
+DTSTART;VALUE=DATE:20251225
+DTEND;VALUE=DATE:20251226
+END:VEVENT
+%
+geo:40.6892,-74.0445
+%
+geo:51.5007,-0.1246?q=Big+Ben
+%
+geo:-22.9519,-43.2105?z=15
+%
+mailto:info@example.com
+%
+mailto:support@example.com?subject=Question%20about%20my%20order&body=Hello%2C%0A%0AI%20have%20a%20question%20about
+%
+mailto:anna@gmail.com?cc=bob@gmail.com&subject=Invitation
+%
+MATMSG:TO:sales@example.com;SUB:Request for quote;BODY:Please send me more information.;;
+%
+tel:+12125550100
+%
+tel:+44 20 7946 0958
+%
+tel:08000000000
+%
+smsto:+15551234567:Hello
+%
+SMSTO:+491713920012:Ich komme
+%
+sms:+33639980123?body=Bonjour
+%
+facetime:anna@example.com
+%
+otpauth://totp/Google:john@gmail.com?secret=GEZDGNBVGY3TQOJQ&issuer=Google
+%
+otpauth://totp/GitHub:username?secret=MFRGGZDFMZTWQ2LK&issuer=GitHub
+%
+otpauth://totp/Microsoft%3Aanna%40company.com?secret=ORSXG5BAON2HE2LO&issuer=Microsoft&digits=6&period=30
+%
+bitcoin:1ExampLeAddressExampLeAddressXXXXX?amount=0.05&label=Donation&message=Thank%20you
+%
+ethereum:0x0123456789abcdef0123456789abcdef01234567
+%
+lightning:lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqf
+%
+upi://pay?pa=merchant@upi&pn=Merchant%20Name&am=100.00&cu=INR&tn=Payment
+%
+BCD
+002
+1
+SCT
+GENODEF1ABC
+Förderverein Grundschule e.V.
+DE02120300000000202051
+EUR50.00
+
+
+Mitgliedsbeitrag 2024
+%
+BCD
+001
+1
+SCT
+
+Musterfirma GmbH
+DE75512108001245126199
+EUR129.90
+
+
+Rechnung Nr. 2024-1234
+%
+SPC
+0200
+1
+CH4431999123000889012
+S
+Robert Schneider AG
+%
+LPA:1$rsp.provider.com$ABCD-1234-EFGH
+%
+HC1:6BFOXN%TS3DH0YOJ58S S-W5HDC
+%
+M1SMITH/JOHN          EXYZ123 LHRJFKBA 0117 045Y032A0012 147
+%
+https://id.gs1.org/01/09521234543213/10/LOT42/17/251231/21/SN1234
+%
+(01)09501101530003(17)250630(10)AB-123
+%
+S/N: 5CD1234ABC   P/N: 123-4567-89   Model: X200   Rev. B   Made in Germany
+%
+Serial No. A1234567, manufactured 2023-11, 230 V ~ 50 Hz, 1200 W
+%
+Order #10482, Invoice 2025-0031, Total: $148.50, Due: 03/31/2025
+%
+Total: 24,90 € inkl. 19 % MwSt.
+%
+Tracking number: 1Z999AA10123456784
+%
+ISBN 978-3-16-148410-0
+%
+550e8400-e29b-41d4-a716-446655440000
+%
+{"type":"device","serial":"SN-00123","model":"X1","firmware":"2.4.1","mac":"00:1A:2B:3C:4D:5E"}
+%
+{"id":"6f1e","ts":1717243200,"temp":22.5,"humidity":45,"battery":87,"online":true}
+%
+{"user":{"id":1001,"username":"maria","firstName":"Maria","lastName":"Lopez","age":34,"phone":"+1-202-555-0143"},"token":"abc123"}
+%
+{"orderId":"ORD-7731","date":"2025-02-14","customer":"Daniel Kim","items":[{"sku":"A-100","name":"Notebook","quantity":2,"price":7.99},{"sku":"B-205","name":"Pen","quantity":10,"price":1.25}],"total":28.48,"currency":"USD","paid":true}
+%
+{"title":"Concert","venue":"City Hall","date":"2025-06-21T19:30:00+02:00","section":"B","row":4,"seat":17,"price":"45.00 EUR"}
+%
+[{"name":"Alice","score":91},{"name":"Bob","score":78}]
+%
+{"lat":48.2082,"lng":16.3738,"name":"Vienna"}
+%
+name,quantity,unit,price
+apples,12,kg,2.40
+milk,6,l,1.10
+bread,3,pcs,2.95
+%
+Date;Time;Room;Speaker
+2025-05-12;09:00;101;Dr. Brown
+2025-05-12;10:30;204;Prof. White
+%
+# Shopping list
+
+- [ ] Milk
+- [x] Eggs
+- [ ] Bread
+%
+# Project
+
+A short description. See [the website](https://www.company.com) for more.
+
+1. **First step**: open the box
+2. Second step
+%
+## Agenda
+
+* Welcome and introduction
+* Budget for next year
+* Questions
+%
+<p>Hello <strong>world</strong></p>
+%
+<div class="footer"><p>&copy; 2024 Company. All rights reserved.</p><a href="mailto:info@example.com">Email us</a></div>
+%
+[settings]
+name = "home"
+enabled = true
+timeout = 30
+%
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - run: npm test

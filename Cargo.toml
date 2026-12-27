@@ -1,0 +1,110 @@
+[package]
+name = "qoolr"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "High-capacity color codes that hold kilobytes and survive photos, damage and cropping."
+license = "MIT"
+readme = "README.md"
+keywords = ["qrcode", "barcode", "image", "ldpc", "color"]
+categories = ["multimedia::images", "encoding", "command-line-utilities"]
+exclude = ["/docs", "/notebooks", "/npm", "/web"]
+
+[workspace]
+members = ["web"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+# Logos embedded in SVG.
+base64 = "0.22"
+# Continuous color gradients.
+colorous = "1.0"
+# Frame checksum.
+crc32fast = "1.5"
+# Pixel buffers and file formats.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Numbers in SVG.
+itoa = "1.0"
+# Error type.
+thiserror = "2.0"
+# Icons that shape symbols.
+icon-to-image = { version = "0.3", default-features = false, optional = true }
+# Small WebP files.
+webp = { version = "0.3", default-features = false, optional = true }
+# Command-line interface.
+anyhow = { version = "1.0", optional = true }
+clap = { version = "4.5", features = ["derive"], optional = true }
+indicatif = { version = "0.18", optional = true }
+serde = { version = "1.0", features = ["derive"], optional = true }
+serde_json = { version = "1.0", optional = true }
+tracing = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", optional = true }
+# Python package.
+pyo3 = { version = "0.30", features = ["abi3-py311"], optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Data parallelism.
+rayon = "1.12"
+
+[dev-dependencies]
+# Benchmarks.
+criterion = "0.8"
+# Blur and warps of the simulated photos.
+imageproc = { version = "0.25", default-features = false }
+# JPEG compression with a choice of color resolution.
+jpeg-encoder = "0.6"
+# Checks of the JSON report.
+serde_json = "1.0"
+
+[[bench]]
+name = "symbols"
+harness = false
+
+[[bin]]
+name = "qoolr"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# Masks in the shape of Font Awesome icons.
+icons = ["dep:icon-to-image"]
+# WebP files, written by libwebp. Needs a C compiler.
+webp = ["dep:webp"]
+cli = [
+    "icons",
+    "webp",
+    "dep:anyhow",
+    "dep:clap",
+    "dep:indicatif",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tracing",
+    "dep:tracing-subscriber",
+]
+# Python package, built with maturin.
+python = ["cli", "dep:pyo3"]
+
+[profile.test]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# The npm package: small, except for the code that takes most of the time.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+
+[profile.wasm.package.qoolr]
+opt-level = 3

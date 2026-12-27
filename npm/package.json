@@ -1,0 +1,39 @@
+{
+  "name": "qoolr",
+  "version": "0.1.0",
+  "description": "Makes and reads high-capacity color codes that hold kilobytes and survive photos, damage and cropping.",
+  "keywords": ["qrcode", "barcode", "image", "color", "webassembly"],
+  "license": "MIT",
+  "author": "Max Woolf (https://minimaxir.com)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./qoolr.wasm": "./pkg/qoolr_bg.wasm"
+  },
+  "imports": {
+    "#wasm": {
+      "node": "./wasm.node.js",
+      "default": "./wasm.js"
+    }
+  },
+  "files": [
+    "index.d.ts",
+    "index.js",
+    "wasm.js",
+    "wasm.node.js",
+    "pkg/qoolr.js",
+    "pkg/qoolr_bg.wasm"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "wasm-pack build ../web --profile wasm --target web --out-dir ../npm/pkg --out-name qoolr --no-typescript --no-pack -- --no-default-features && rm pkg/.gitignore && cp ../LICENSE .",
+    "test": "node --test",
+    "prepack": "npm run build && npm test"
+  }
+}

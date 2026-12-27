@@ -1,0 +1,43 @@
+[package]
+name = "qoolr-web"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Web page that makes and reads qoolr codes."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+# Readable panics in the browser console.
+console_error_panic_hook = "0.1"
+# Compresses PNG files twice as fast as the default of the image crate.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+# The codes themselves, without the command line and what it needs.
+qoolr = { path = "..", default-features = false }
+# Simulated phone photos, which store colors at half the resolution.
+jpeg-encoder = { version = "0.6", optional = true }
+# JavaScript interface.
+wasm-bindgen = "0.2.130"
+
+[features]
+default = ["stress"]
+# Stress test of the page, which the npm package leaves out.
+stress = ["dep:jpeg-encoder"]
+
+[dev-dependencies]
+# Tests and Criterion benchmarks that run as WebAssembly.
+wasm-bindgen-test = "0.3.80"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-simd"]
