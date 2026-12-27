@@ -1,4 +1,4 @@
-//! Picks the colors a symbol uses from a longer list, and the bits each one stands for.
+//! Picks the colors a code uses from a longer list, and the bits each one stands for.
 //!
 //! A camera does not see all color differences equally well. Green is measured by half of
 //! the sensor and carries most of the brightness, which JPEG keeps at full resolution.
@@ -14,7 +14,7 @@ use crate::linear::to_light;
 pub(crate) type Srgb = [u8; 3];
 
 /// Inverse Cholesky factor of the noise that remains after deblurring, for square roots of
-/// linear light. Its shape was fitted to simulated photos with two pixels per module.
+/// linear light. Its shape was fitted to simulated photos with two pixels per square.
 const WHITENING: [[f64; 3]; 3] = [[10.2, 0.0, 0.0], [2.6, 14.9, 0.0], [1.4, 5.1, 6.1]];
 /// Smallest useful distance between two colors in 8-bit RGB.
 const MIN_STEP: f64 = 8.0;
@@ -23,7 +23,7 @@ const TOO_CLOSE: f64 = 1e3;
 /// Searches from random colors; the best result wins.
 const RANDOM_STARTS: u64 = 24;
 /// Labels from the dark to the light end in which neighbors differ in one bit, for 1 to 4
-/// bits per module. The first search starts from this order.
+/// bits per square. The first search starts from this order.
 const GRAY_LABELS: [&[usize]; MAX_BITS + 1] = [
     &[0],
     &[0, 1],

@@ -1,4 +1,4 @@
-//! Pictures on top of a symbol: logos that replace modules, and faint backdrops.
+//! Pictures on top of a code: logos that replace squares, and faint watermarks.
 
 use std::fmt::{self, Write};
 use std::io::Cursor;
@@ -10,14 +10,14 @@ use image::{GrayImage, ImageFormat, Luma, RgbImage, RgbaImage};
 
 use crate::error::{QoolrError, QoolrResult};
 
-/// Average opacity from which a module counts as covered.
+/// Average opacity from which a square counts as covered.
 const MIN_ALPHA: u8 = 16;
 /// Shares of the parity that a logo uses by default and at most. The rest stays available
 /// for the photo.
 const DEFAULT_PARITY: f32 = 0.1;
 const MAX_PARITY: f32 = 0.4;
 
-/// Where a logo sits on a symbol.
+/// Where a logo sits on a code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 pub enum LogoPosition {
@@ -34,11 +34,11 @@ pub enum LogoPosition {
     BottomRight,
 }
 
-/// A picture to put on top of a symbol.
+/// A picture to put on top of a code.
 ///
-/// The modules under its opaque parts and one module around them give way to the margin
-/// color, so logos of any outline stand out. By default the logo is scaled to a size that
-/// leaves most of the parity to the photo. More redundancy allows larger logos.
+/// The squares under its opaque parts and one square around them give way to the
+/// background, so logos of any shape stand out. By default the logo is scaled to a size that
+/// leaves most of the error correction to the photo. More of it allows larger logos.
 #[derive(Clone, Copy)]
 #[must_use]
 pub struct Logo<'a> {
@@ -74,22 +74,22 @@ impl<'a> Logo<'a> {
         self
     }
 
-    /// Sets the share of the modules that the logo may replace, from 0 to 1, instead of
-    /// adapting it to the redundancy. Large logos need close and sharp photos.
+    /// Sets the share of the squares that the logo may replace, from 0 to 1, instead of
+    /// adapting it to the error correction. Large logos need close and sharp photos.
     pub fn with_share(mut self, share: f32) -> Self {
         self.share = Some(share);
         self
     }
 
-    /// Fits the logo into a symbol with `side` modules per side whose error correction can
-    /// replace `parity` modules.
+    /// Fits the logo into a code with `side` squares per side whose error correction can
+    /// replace `parity` squares.
     pub(crate) fn place(&self, side: usize, parity: f32) -> QoolrResult<LogoLayer<'a>> {
         let area = side * side;
         let limit = (parity * MAX_PARITY) as usize;
         let budget =
             self.share
                 .map_or(parity * DEFAULT_PARITY, |share| share * area as f32) as usize;
-        let percent = |modules: usize| (modules * 100 / area) as u8;
+        let percent = |squares: usize| (squares * 100 / area) as u8;
         let (width, height) = self.picture.dimensions();
         if budget > limit {
             return Err(QoolrError::LogoTooLarge {
@@ -107,11 +107,11 @@ impl<'a> Logo<'a> {
             Luma([self.picture.get_pixel(x, y).0[3]])
         });
         // `None` if the logo does not fit at this width.
-        let clearing = |modules: u32| {
-            let height = (f64::from(modules) * f64::from(height) / f64::from(width)).ceil();
+        let clearing = |squares: u32| {
+            let height = (f64::from(squares) * f64::from(height) / f64::from(width)).ceil();
             let height = height.max(1.0) as usize;
-            (modules as usize + 2 <= side && height + 2 <= side)
-                .then(|| Clearing::new(&alpha, modules, height as u32))
+            (squares as usize + 2 <= side && height + 2 <= side)
+                .then(|| Clearing::new(&alpha, squares, height as u32))
                 .filter(|clearing| clearing.count <= budget)
         };
         let mut best = None;
@@ -143,7 +143,7 @@ impl<'a> Logo<'a> {
     }
 }
 
-/// Modules that give way to a logo, with one module of halo on each side.
+/// Squares that give way to a logo, with one square of halo on each side.
 struct Clearing {
     width: usize,
     height: usize,
@@ -183,14 +183,14 @@ pub(crate) struct LogoLayer<'a> {
 }
 
 impl LogoLayer<'_> {
-    /// True if the logo needs the module at `(row, column)`.
+    /// True if the logo needs the square at `(row, column)`.
     pub(crate) fn clears(&self, row: usize, column: usize) -> bool {
         let Clearing { width, height, .. } = self.clearing;
         let (row, column) = (row.wrapping_sub(self.top), column.wrapping_sub(self.left));
         row < height && column < width && self.clearing.is_clear[row * width + column]
     }
 
-    /// Left, top, width and height of the picture inside its halo, in modules.
+    /// Left, top, width and height of the picture inside its halo, in squares.
     fn frame(&self, margin: u32) -> [f64; 4] {
         let margin = f64::from(margin) + 1.0;
         let (width, height) = self.picture.dimensions();
@@ -205,11 +205,11 @@ impl LogoLayer<'_> {
         ]
     }
 
-    /// Blends the logo into a drawing of the symbol.
-    pub(crate) fn paint(&self, image: &mut RgbImage, module_pixels: u32, margin: u32) {
+    /// Blends the logo into a drawing of the code.
+    pub(crate) fn paint(&self, image: &mut RgbImage, square_pixels: u32, margin: u32) {
         let [left, top, width, height] = self
             .frame(margin)
-            .map(|modules| (modules * f64::from(module_pixels)).round() as u32);
+            .map(|squares| (squares * f64::from(square_pixels)).round() as u32);
         let size = (width.max(1), height.max(1));
         let picture = imageops::resize(self.picture, size.0, size.1, FilterType::CatmullRom);
         blend(image, &picture, (left, top), 1.0);
@@ -224,15 +224,15 @@ impl LogoLayer<'_> {
 /// Why writing formatted text to a `String` always succeeds.
 pub(crate) const STRINGS_GROW: &str = "strings accept any text";
 
-/// A picture that shines through the whole symbol.
+/// A picture that shines through the whole code.
 #[derive(Clone, Copy)]
-pub(crate) struct Backdrop<'a> {
+pub(crate) struct Watermark<'a> {
     pub(crate) picture: &'a RgbaImage,
     /// From 0 (invisible) to 1.
     pub(crate) opacity: f32,
 }
 
-impl Backdrop<'_> {
+impl Watermark<'_> {
     /// Blends the picture over a whole drawing, cut to the same proportions.
     pub(crate) fn paint(&self, image: &mut RgbImage) {
         let (width, height) = image.dimensions();
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn transparent_parts_keep_their_modules() {
+    fn transparent_parts_keep_their_squares() {
         let picture = half();
         let layer = Logo::new(&picture)
             .with_position(LogoPosition::BottomRight)

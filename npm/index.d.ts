@@ -19,33 +19,42 @@ export interface EncodeOptions<Format extends keyof Images = "png"> {
   format?: Format;
   /**
    * A palette with its number of colors such as `viridis8`, a list such as `#14183c,#fff0dc`, or
-   * `picture8` for colors of the picture. The default is `rgb8`.
+   * `picture8` for colors of the picture. The default is `rgb8`. Codes need 2, 4, 8 or 16 colors
+   * that are easy to tell apart, so those of a list may be left out or changed, see
+   * {@link Code.hasExactColors}.
    */
   palette?: string;
-  /** Share of error correction, `high` by default. */
-  protection?: "low" | "medium" | "high" | "extreme";
+  /** Minimum share of error correction, `high` by default. */
+  errorCorrection?: "low" | "medium" | "high" | "extreme";
   /**
-   * Tiles per side: 22, 28, 34, 40, or 58 to 580 in steps of 18. By default the smallest number
+   * Squares per side: 22, 28, 34, 40, or 58 to 580 in steps of 18. By default the smallest number
    * that fits.
    */
   side?: number;
-  /** Shape of the tiles, `tiles` by default. */
-  shape?: "tiles" | "square" | "fluid" | "dots" | "diamonds";
-  /** Color between and around the tiles, such as `#fff0dc`. By default the lightest one. */
-  grout?: string;
-  /** Leaves the surroundings of the code transparent, except in SVG. */
+  /** How each square is drawn, `rounded` by default. */
+  squareStyle?: "solid" | "fluid" | "dots" | "rounded" | "diamonds";
+  /** Color behind and around the squares, such as `#fff0dc`. By default the lightest one. */
+  background?: string;
+  /** Leaves the surroundings of the code transparent. */
   transparent?: boolean;
-  /** Pixels per tile, 32 by default. Images have at most 4096 per side, so large codes get fewer. */
-  tilePixels?: number;
+  /** Pixels per square, 32 by default. Images have at most 4096 per side, so large codes get fewer. */
+  squarePixels?: number;
   /** Image with a silhouette that the code is cut into. */
-  outline?: ImageFile;
-  /** Image to show in the code. */
+  shape?: ImageFile;
+  /**
+   * Color of a line around the shape, such as `#14183c`. By default the darkest or lightest one,
+   * whichever is less like the background.
+   */
+  outlineColor?: string;
+  /** Width of that line in squares, at most 1. By default 1 with `outlineColor`, otherwise 0. */
+  outlineWidth?: number;
+  /** Image that the squares form. */
   picture?: ImageFile;
-  /** `mosaic` if the tiles form the picture (default), `logo` if it covers the middle. */
-  pictureRole?: "mosaic" | "logo";
-  /** Name that readers save the content under. By default that of a `File`. */
+  /** Image that covers the middle of the code. */
+  logo?: ImageFile;
+  /** Name that readers save the message under. By default that of a `File`. */
   fileName?: string;
-  /** Kind of content, such as `application/json`. */
+  /** Kind of message, such as `application/json`. */
   mediaType?: string;
 }
 
@@ -53,43 +62,62 @@ export interface Code<Format extends keyof Images = "png"> {
   image: Images[Format];
   /** Width and height of the image, except for SVG, which scales. */
   pixels: number;
-  /** Pixels per tile, which is less than requested if the image would be too large. */
-  tilePixels: number;
-  /** Tiles per side, without the margin. */
+  /** Pixels per square, which is less than requested if the image would be too large. */
+  squarePixels: number;
+  /** Squares per side, without the margin. */
   side: number;
   /** Share of the code that is error correction, from 0 to 1. */
-  parity: number;
-  /** Colors of the tiles, such as `#14183c`. */
+  errorCorrectionShare: number;
+  /** Colors of the squares, such as `#14183c`. */
   colors: string[];
+  /** `false` if the palette was a list of colors and `colors` are not exactly those. */
+  hasExactColors: boolean;
+}
+
+/** Pixels like those of a canvas, with red, green, blue and opacity for each. */
+export interface Pixels {
+  data: Uint8ClampedArray | Uint8Array;
+  width: number;
+  height: number;
 }
 
 /** A pair of x and y in pixels of the upright photo. */
 export type Point = [x: number, y: number];
 
-export interface FoundCode {
-  /** The content as text, or `undefined` if it is not valid UTF-8. */
+/** A code that was read. */
+export interface DecodedCode {
+  message: Uint8Array<ArrayBuffer>;
+  /** The message as text, or `undefined` if it is not valid UTF-8. */
   text: string | undefined;
-  bytes: Uint8Array<ArrayBuffer>;
   /**
    * Name of the file, if there is one. It contains no folders, but anyone can choose it, so do not
    * let it replace an existing file.
    */
   fileName: string | undefined;
-  /** What the maker says the content is, if anything. Do not let a browser open it as HTML. */
+  /** What the maker says the message is, if anything. Do not let a browser open it as HTML. */
   mediaType: string | undefined;
   /** Clockwise from the top left of the code itself, which can be anywhere in the photo. */
   corners: [Point, Point, Point, Point];
 }
 
-export interface Reading {
+/** A place where a code was found but could not be read. */
+export interface UnreadableCode {
+  /** Why it could not be read. A sentence that can be shown to people. */
+  error: string;
+  /** Clockwise from the top left. */
+  corners: [Point, Point, Point, Point];
+}
+
+/** Everything found in one photo. */
+export interface DecodedImage {
   /** Width of the photo after it was turned upright. */
   width: number;
   /** Height of the photo after it was turned upright. */
   height: number;
   /** Codes that were read, in reading order. */
-  codes: FoundCode[];
-  /** Why other codes in the photo could not be read. Sentences that can be shown to people. */
-  problems: string[];
+  codes: DecodedCode[];
+  /** Codes that were found but could not be read. */
+  unreadable: UnreadableCode[];
 }
 
 /**
@@ -105,11 +133,11 @@ export function init(
 /**
  * Puts text or a file into a code, and reads the image to make sure that it gives it back.
  *
- * @throws If the content does not fit, an option is invalid, or the image cannot be read. The message
+ * @throws If the message does not fit, an option is invalid, or the image cannot be read. The message
  * says what to change.
  */
 export function encode<Format extends keyof Images = "png">(
-  content: string | FileContent,
+  message: string | FileContent,
   options?: EncodeOptions<Format>,
 ): Promise<Code<Format>>;
 
@@ -122,9 +150,9 @@ export interface DecodeOptions {
 }
 
 /**
- * Reads every code in an image. If there are none, `codes` and `problems` are both empty.
+ * Reads every code in an image. If there are none, `codes` and `unreadable` are both empty.
  *
- * @param photo An image file, or the pixels of a canvas, for instance with a frame of a camera.
- * @throws If the file is not a PNG, JPEG or WebP image.
+ * @param photo An image file, or pixels such as the `ImageData` of a canvas.
+ * @throws If the file is not a PNG, JPEG or WebP image, or an option is invalid.
  */
-export function decode(photo: ImageFile | ImageData, options?: DecodeOptions): Promise<Reading>;
+export function decode(photo: ImageFile | Pixels, options?: DecodeOptions): Promise<DecodedImage>;

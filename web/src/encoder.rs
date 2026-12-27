@@ -2,8 +2,8 @@
 
 use qoolr::image::{DynamicImage, RgbaImage};
 use qoolr::{
-    Drawing, Logo, Mask, ModuleShape, Palette, Payload, Picture, QoolrConfig, QoolrError,
-    QoolrResult, Redundancy, Symbol, encode_bytes, encode_picture, open_image, parse_color,
+    Code, Drawing, ErrorCorrection, Logo, Message, Palette, Picture, QoolrConfig, QoolrError,
+    QoolrResult, SIDES, Shape, SquareStyle, encode_bytes, encode_picture, open_image, parse_color,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{Clamped, JsError};
@@ -11,63 +11,54 @@ use wasm_bindgen::{Clamped, JsError};
 use crate::{explain, hex, picture};
 
 /// Points of a gradient that its colors are compared with to put them in order.
-const ORDER_STEPS: usize = 128;
-/// Longest side of pictures that are kept, at least that of the largest code in modules.
+pub(crate) const ORDER_STEPS: usize = 128;
+/// Colors of the largest palettes.
+const MOST_COLORS: usize = 16;
+/// Longest side of pictures that are kept, at least that of the largest code in squares.
 const PICTURE_PIXELS: u32 = 1200;
-const DEFAULT_MODULE_PIXELS: u32 = 32;
+const DEFAULT_SQUARE_PIXELS: u32 = 32;
 /// Longest side of an image. Browsers on phones refuse canvases with more than 4096 by 4096 pixels.
 const MAX_IMAGE_PIXELS: usize = 4096;
-/// Tiles that the margin adds to a side.
+/// Squares that the margin adds to a side.
 const MARGIN: usize = 2;
 /// Text bytes per stored byte that are typical of long texts.
 const TYPICAL_RATIO: f32 = 3.0;
-/// Stored bytes of typical text that count as much as a text of the same size when the rest of it is
-/// predicted, because a few words tell little.
+/// Stored bytes of typical text that count as much as a text of the same size when the rest of it
+/// is predicted, because a few words tell little.
 const TYPICAL_BYTES: f32 = 32.0;
-/// Pixels per tile from which more of them do not make images easier to read.
+/// Pixels per square from which more of them do not make images easier to read.
 const PLENTY_OF_PIXELS: u32 = 4;
 
 /// What decides how large images are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scale {
-    /// Pixels per side of a tile, if the image does not get too large.
-    Tile(u32),
+    /// Pixels per side of a square, if the image does not get too large.
+    Square(u32),
     /// Most pixels per side of the image.
     Image(usize),
 }
 
-const SHAPES: [(&str, ModuleShape); 5] = [
-    ("tiles", ModuleShape::Tiles),
-    ("square", ModuleShape::Square),
-    ("fluid", ModuleShape::Fluid),
-    ("dots", ModuleShape::Dots),
-    ("diamonds", ModuleShape::Diamonds),
+const SQUARE_STYLES: [(&str, SquareStyle); 5] = [
+    ("solid", SquareStyle::Solid),
+    ("fluid", SquareStyle::Fluid),
+    ("dots", SquareStyle::Dots),
+    ("rounded", SquareStyle::Rounded),
+    ("diamonds", SquareStyle::Diamonds),
 ];
 
-const REDUNDANCIES: [(&str, Redundancy); 4] = [
-    ("low", Redundancy::Low),
-    ("medium", Redundancy::Medium),
-    ("high", Redundancy::High),
-    ("extreme", Redundancy::Extreme),
+const ERROR_CORRECTIONS: [(&str, ErrorCorrection); 4] = [
+    ("low", ErrorCorrection::Low),
+    ("medium", ErrorCorrection::Medium),
+    ("high", ErrorCorrection::High),
+    ("extreme", ErrorCorrection::Extreme),
 ];
-
-const ROLES: [(&str, Role); 2] = [("mosaic", Role::Mosaic), ("logo", Role::Logo)];
-
-/// What a picture does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
-    /// The tiles form it.
-    Mosaic,
-    /// It covers the middle of the code.
-    Logo,
-}
 
 /// Where the colors come from.
 #[derive(Debug, Clone, PartialEq)]
 enum Colors {
     /// A palette and points of its gradient, if it has a name.
     Fixed(Palette, Vec<[u8; 3]>),
-    /// The picture, with this number of bits per tile.
+    /// The picture, with this number of bits per square.
     Picture(usize),
 }
 
@@ -81,17 +72,23 @@ pub struct Encoder {
     /// Text that the colors were parsed from, which takes longer than most encoding.
     palette: String,
     colors: Colors,
-    redundancy: Redundancy,
+    error_correction: ErrorCorrection,
     side: Option<usize>,
-    shape: ModuleShape,
-    outline: Option<Mask>,
-    picture: Option<(RgbaImage, Role)>,
-    grout: Option<[u8; 3]>,
+    square_style: SquareStyle,
+    shape: Option<Shape>,
+    /// Color and width in squares of the line around the shape, if they were set.
+    outline_color: Option<[u8; 3]>,
+    outline_width: Option<f32>,
+    /// What the squares form.
+    picture: Option<RgbaImage>,
+    /// What covers the middle.
+    logo: Option<RgbaImage>,
+    background: Option<[u8; 3]>,
     is_transparent: bool,
     scale: Scale,
     file_name: Option<String>,
     media_type: Option<String>,
-    symbol: Option<Symbol>,
+    code: Option<Code>,
     /// Settings and size of the latest code, the length of its message and that after compression.
     latest: Option<(QoolrConfig, usize, usize)>,
     image: RgbaImage,
@@ -102,17 +99,20 @@ impl Default for Encoder {
         Self {
             palette: String::new(),
             colors: Colors::Fixed(Palette::default(), Vec::new()),
-            redundancy: Redundancy::default(),
+            error_correction: ErrorCorrection::default(),
             side: None,
-            shape: ModuleShape::Tiles,
-            outline: None,
+            square_style: SquareStyle::Rounded,
+            shape: None,
+            outline_color: None,
+            outline_width: None,
             picture: None,
-            grout: None,
+            logo: None,
+            background: None,
             is_transparent: false,
-            scale: Scale::Tile(DEFAULT_MODULE_PIXELS),
+            scale: Scale::Square(DEFAULT_SQUARE_PIXELS),
             file_name: None,
             media_type: None,
-            symbol: None,
+            code: None,
             latest: None,
             image: RgbaImage::default(),
         }
@@ -121,7 +121,7 @@ impl Default for Encoder {
 
 #[wasm_bindgen]
 impl Encoder {
-    /// Starts with eight RGB colors, separate tiles and the smallest size that fits.
+    /// Starts with eight RGB colors, rounded squares and the smallest size that fits.
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
@@ -147,31 +147,31 @@ impl Encoder {
         Ok(())
     }
 
-    /// Sets the share of error correction: `low`, `medium`, `high` or `extreme`.
+    /// Sets the minimum share of error correction: `low`, `medium`, `high` or `extreme`.
     ///
     /// # Errors
     ///
     /// Fails for other names.
-    #[wasm_bindgen(js_name = setProtection)]
-    pub fn set_protection(&mut self, name: &str) -> Result<(), JsError> {
-        self.redundancy = choice(&REDUNDANCIES, name)?;
+    #[wasm_bindgen(js_name = setErrorCorrection)]
+    pub fn set_error_correction(&mut self, name: &str) -> Result<(), JsError> {
+        self.error_correction = choice(&ERROR_CORRECTIONS, name)?;
         Ok(())
     }
 
-    /// Sets the number of tiles per side, without margin, or the smallest that fits.
+    /// Sets the number of squares per side, without margin, or the smallest that fits.
     #[wasm_bindgen(js_name = setSide)]
     pub fn set_side(&mut self, side: Option<usize>) {
         self.side = side;
     }
 
-    /// Sets the shape of the tiles: `tiles`, `square`, `fluid`, `dots` or `diamonds`.
+    /// Sets how each square is drawn: `solid`, `fluid`, `dots`, `rounded` or `diamonds`.
     ///
     /// # Errors
     ///
     /// Fails for other names.
-    #[wasm_bindgen(js_name = setShape)]
-    pub fn set_shape(&mut self, name: &str) -> Result<(), JsError> {
-        self.shape = choice(&SHAPES, name)?;
+    #[wasm_bindgen(js_name = setSquareStyle)]
+    pub fn set_square_style(&mut self, name: &str) -> Result<(), JsError> {
+        self.square_style = choice(&SQUARE_STYLES, name)?;
         Ok(())
     }
 
@@ -180,70 +180,87 @@ impl Encoder {
     /// # Errors
     ///
     /// Fails if the file is no image or shows no silhouette.
-    #[wasm_bindgen(js_name = setOutline)]
-    pub fn set_outline(&mut self, file: Option<Box<[u8]>>) -> Result<(), JsError> {
-        self.outline = match file {
+    #[wasm_bindgen(js_name = setShape)]
+    pub fn set_shape(&mut self, file: Option<Box<[u8]>>) -> Result<(), JsError> {
+        self.shape = match file {
             Some(file) => {
                 let silhouette = open_reduced(&file)?;
-                let mask = Mask::from_picture(&silhouette);
-                Some(mask.map_err(explain::thrown(explain::encoding))?)
+                let shape = Shape::from_picture(&silhouette);
+                Some(shape.map_err(explain::thrown(explain::encoding))?)
             }
             None => None,
         };
         Ok(())
     }
 
-    /// Shows an image file in the code, or removes it.
-    ///
-    /// # Arguments
-    ///
-    /// * `file` - PNG, JPEG or WebP.
-    /// * `role` - `mosaic` if the tiles form the picture, `logo` if it covers the middle.
+    /// Sets the color of a line around the shape, such as `#fff0dc`. Without one it is the darkest
+    /// or the lightest color of the palette, whichever is less like the background.
     ///
     /// # Errors
     ///
-    /// Fails if the file is no image, and for other roles.
-    #[wasm_bindgen(js_name = setPicture)]
-    pub fn set_picture(&mut self, file: Option<Box<[u8]>>, role: &str) -> Result<(), JsError> {
-        self.picture = match file {
-            Some(file) => Some((open_reduced(&file)?, choice(&ROLES, role)?)),
-            None => None,
-        };
+    /// Fails if the color is not written like that.
+    #[wasm_bindgen(js_name = setOutlineColor)]
+    pub fn set_outline_color(&mut self, color: Option<String>) -> Result<(), JsError> {
+        self.outline_color = single_color(color)?;
         Ok(())
     }
 
-    /// Sets the color between and around the tiles, such as `#fff0dc`. Without one it is the
+    /// Sets the width in squares of the line around the shape, at most 1 because the margin has no
+    /// room for more. By default it is 1 if the line has a color, or else 0, which leaves it out.
+    #[wasm_bindgen(js_name = setOutlineWidth)]
+    pub fn set_outline_width(&mut self, squares: f32) {
+        self.outline_width = Some(squares.min(1.0));
+    }
+
+    /// Lets the squares form the picture in an image file, or removes it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is no image.
+    #[wasm_bindgen(js_name = setPicture)]
+    pub fn set_picture(&mut self, file: Option<Box<[u8]>>) -> Result<(), JsError> {
+        self.picture = file.map(|file| open_reduced(&file)).transpose()?;
+        Ok(())
+    }
+
+    /// Covers the middle of the code with the logo in an image file, or removes it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is no image.
+    #[wasm_bindgen(js_name = setLogo)]
+    pub fn set_logo(&mut self, file: Option<Box<[u8]>>) -> Result<(), JsError> {
+        self.logo = file.map(|file| open_reduced(&file)).transpose()?;
+        Ok(())
+    }
+
+    /// Sets the color between and around the squares, such as `#fff0dc`. Without one it is the
     /// lightest color of the palette.
     ///
     /// # Errors
     ///
     /// Fails if the color is not written like that.
-    #[wasm_bindgen(js_name = setGrout)]
-    pub fn set_grout(&mut self, color: Option<String>) -> Result<(), JsError> {
-        self.grout = match color {
-            Some(color) => Some(parse_color(&color).ok_or_else(|| {
-                JsError::new("Colors are written as # and 6 digits, for example #14183c.")
-            })?),
-            None => None,
-        };
+    #[wasm_bindgen(js_name = setBackground)]
+    pub fn set_background(&mut self, color: Option<String>) -> Result<(), JsError> {
+        self.background = single_color(color)?;
         Ok(())
     }
 
-    /// Leaves the surroundings of the code transparent. SVG files keep their background.
+    /// Leaves the surroundings of the code transparent.
     #[wasm_bindgen(js_name = setTransparent)]
     pub fn set_transparent(&mut self, is_transparent: bool) {
         self.is_transparent = is_transparent;
     }
 
-    /// Sets the pixels per tile, at least 1. Images have at most 4096 pixels per side, so large
+    /// Sets the pixels per square, at least 1. Images have at most 4096 pixels per side, so large
     /// codes get fewer.
-    #[wasm_bindgen(js_name = setTilePixels)]
-    pub fn set_tile_pixels(&mut self, pixels: u32) {
-        self.scale = Scale::Tile(pixels);
+    #[wasm_bindgen(js_name = setSquarePixels)]
+    pub fn set_square_pixels(&mut self, pixels: u32) {
+        self.scale = Scale::Square(pixels);
     }
 
-    /// Draws with the most pixels per tile that keep the sides of the image, margin included,
-    /// within `pixels`, instead of a fixed number. Tiles always get at least 1, and images have at
+    /// Draws with the most pixels per square that keep the sides of the image, margin included,
+    /// within `pixels`, instead of a fixed number. Squares always get at least 1, and images have at
     /// most 4096 per side.
     #[wasm_bindgen(js_name = setImagePixels)]
     pub fn set_image_pixels(&mut self, pixels: usize) {
@@ -269,8 +286,14 @@ impl Encoder {
     /// Fails if the message does not fit, the settings contradict each other, or the file name or
     /// media type is not valid.
     pub fn encode(&mut self, message: &[u8]) -> Result<(), JsError> {
-        self.store(message)
-            .map_err(explain::thrown(explain::encoding))
+        self.store(message).map_err(|error| {
+            JsError::new(&match error {
+                QoolrError::MessageTooLong { length, capacity } => {
+                    explain::too_long(length, capacity, &self.enlargements())
+                }
+                error => explain::encoding(&error),
+            })
+        })
     }
 
     /// About the most bytes that a text like the latest one may have in a code of the same size, or
@@ -287,7 +310,7 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Fails if there is none, or if too little of it is left by its outline or picture.
+    /// Fails if there is none, or if too little of it is left by its shape or picture.
     pub fn draw(&mut self) -> Result<(), JsError> {
         self.image = self.drawn().map_err(|error| self.drawing_error(&error))?;
         Ok(())
@@ -312,51 +335,46 @@ impl Encoder {
         self.image.width()
     }
 
-    /// Tiles per side of the latest code.
+    /// Squares per side of the latest code.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn side(&self) -> usize {
-        self.symbol.as_ref().map_or(0, Symbol::side_modules)
+        self.code.as_ref().map_or(0, Code::side)
     }
 
-    /// Pixels per tile of the image.
-    #[wasm_bindgen(getter, js_name = tilePixels)]
+    /// Pixels per square of the image.
+    #[wasm_bindgen(getter, js_name = squarePixels)]
     #[must_use]
-    pub fn tile_pixels(&self) -> u32 {
-        let (tile, image) = match self.scale {
-            Scale::Tile(pixels) => (pixels, MAX_IMAGE_PIXELS),
+    pub fn square_pixels(&self) -> u32 {
+        let (square, image) = match self.scale {
+            Scale::Square(pixels) => (pixels, MAX_IMAGE_PIXELS),
             Scale::Image(pixels) => (u32::MAX, pixels.min(MAX_IMAGE_PIXELS)),
         };
         let most = image / (self.side() + MARGIN);
-        tile.min(most as u32).max(1)
+        square.min(most as u32).max(1)
     }
 
     /// Share of the latest code that is error correction, from 0 to 1.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, js_name = errorCorrectionShare)]
     #[must_use]
-    pub fn parity(&self) -> f32 {
-        self.symbol.as_ref().map_or(0.0, Symbol::parity_share)
+    pub fn error_correction_share(&self) -> f32 {
+        self.code.as_ref().map_or(0.0, Code::error_correction_share)
     }
 
     /// Colors of the latest code, in the order of the gradient or from dark to light.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn colors(&self) -> Vec<String> {
-        let Some(symbol) = &self.symbol else {
+        let Some(code) = &self.code else {
             return Vec::new();
         };
-        let mut colors = symbol.palette().colors().to_vec();
-        match &self.colors {
-            Colors::Fixed(_, line) if !line.is_empty() => {
-                colors.sort_by_cached_key(|&color| nearest(line, color));
-            }
-            Colors::Fixed(..) | Colors::Picture(_) => {
-                colors.sort_by_key(|&[red, green, blue]| {
-                    2 * u32::from(red) + 5 * u32::from(green) + u32::from(blue)
-                });
-            }
-        }
-        colors.into_iter().map(hex).collect()
+        ordered(
+            code.palette(),
+            match &self.colors {
+                Colors::Fixed(_, line) => line,
+                Colors::Picture(_) => &[],
+            },
+        )
     }
 
     /// Red, green, blue and opacity of every pixel, for a canvas.
@@ -371,7 +389,7 @@ impl Encoder {
     ///
     /// Fails if nothing was drawn.
     pub fn png(&self) -> Result<Vec<u8>, JsError> {
-        let filter = self.shape.png_filter(self.tile_pixels());
+        let filter = self.square_style.png_filter(self.square_pixels());
         picture::png(&self.image, filter).map_err(explain::thrown(explain::saving))
     }
 
@@ -382,7 +400,7 @@ impl Encoder {
     /// Fails under the same conditions as [`draw`](Self::draw).
     pub fn svg(&self) -> Result<String, JsError> {
         self.drawing()
-            .and_then(|drawing| drawing.to_svg())
+            .and_then(|drawing| drawing.to_svg(self.is_transparent))
             .map_err(|error| self.drawing_error(&error))
     }
 }
@@ -392,25 +410,22 @@ impl Encoder {
     pub(crate) fn store(&mut self, message: &[u8]) -> QoolrResult<()> {
         self.latest = None;
         let config = self.config()?;
-        let symbol = self.symbol_for(message, &config);
-        let sized = match &symbol {
-            Ok(symbol) => Some((
-                config.with_side_modules(symbol.side_modules()),
-                symbol.stored_bytes(),
-            )),
-            Err(QoolrError::PayloadTooLarge { length, .. }) => Some((config, *length)),
+        let code = self.code_for(message, &config);
+        let sized = match &code {
+            Ok(code) => Some((config.with_side(code.side()), code.stored_bytes())),
+            Err(QoolrError::MessageTooLong { length, .. }) => Some((config, *length)),
             Err(_) => None,
         };
         self.latest = sized.map(|(config, stored)| (config, message.len(), stored));
-        self.symbol = Some(symbol?);
+        self.code = Some(code?);
         Ok(())
     }
 
     /// The current settings of the code.
     fn config(&self) -> QoolrResult<QoolrConfig> {
-        let palette = match (&self.colors, &self.picture) {
+        let palette = match (&self.colors, self.picture.as_ref().or(self.logo.as_ref())) {
             (Colors::Fixed(palette, _), _) => *palette,
-            (&Colors::Picture(bits), Some((picture, _))) => Palette::from_picture(picture, bits)?,
+            (&Colors::Picture(bits), Some(picture)) => Palette::from_picture(picture, bits)?,
             (Colors::Picture(_), None) => {
                 return Err(QoolrError::InvalidPalette {
                     reason: "there is no image to take them from",
@@ -419,47 +434,49 @@ impl Encoder {
         };
         let mut config = QoolrConfig::new()
             .with_palette(palette)
-            .with_redundancy(self.redundancy);
+            .with_error_correction(self.error_correction);
         if let Some(side) = self.side {
-            config = config.with_side_modules(side);
+            config = config.with_side(side);
         }
-        if let Some(outline) = &self.outline {
-            config = config.with_mask(outline.clone());
+        if let Some(shape) = &self.shape {
+            config = config.with_shape(shape.clone());
         }
         Ok(config)
     }
 
     /// Encodes `message` with `config`, its description and the current picture.
-    fn symbol_for(&self, message: &[u8], config: &QoolrConfig) -> QoolrResult<Symbol> {
-        let mut payload = Payload::from(message);
+    fn code_for(&self, message: &[u8], config: &QoolrConfig) -> QoolrResult<Code> {
+        let mut message = Message::from(message);
         if let Some(name) = &self.file_name {
-            payload = payload.with_file_name(name)?;
+            message = message.with_file_name(name)?;
         }
         if let Some(media_type) = &self.media_type {
-            payload = payload.with_media_type(media_type)?;
+            message = message.with_media_type(media_type)?;
         }
-        let mosaic = match &self.picture {
-            Some((picture, Role::Mosaic)) => Some(Picture::new(picture)),
-            Some((_, Role::Logo)) | None => None,
-        };
-        match &mosaic {
-            Some(picture) => encode_picture(payload, config, picture),
-            None => encode_bytes(payload, config),
+        match &self.picture {
+            Some(picture) => encode_picture(message, config, &Picture::new(picture)),
+            None => encode_bytes(message, config),
         }
     }
 
     /// The latest code with the current looks.
     fn drawing(&self) -> QoolrResult<Drawing<'_>> {
-        let symbol = self.symbol.as_ref().ok_or(QoolrError::NotFound)?;
-        let mut drawing = symbol
+        let code = self.code.as_ref().ok_or(QoolrError::NotFound)?;
+        let mut drawing = code
             .drawing()
-            .with_shape(self.shape)
-            .with_module_pixels(self.tile_pixels());
-        if let Some(grout) = self.grout {
-            drawing = drawing.with_margin_color(grout);
+            .with_square_style(self.square_style)
+            .with_square_pixels(self.square_pixels());
+        if let Some(color) = self.background {
+            drawing = drawing.with_background(color);
         }
-        if let Some((picture, Role::Logo)) = &self.picture {
-            drawing = drawing.with_logo(Logo::new(picture));
+        if let Some(color) = self.outline_color {
+            drawing = drawing.with_outline_color(color);
+        }
+        if let Some(squares) = self.outline_width {
+            drawing = drawing.with_outline_width(squares);
+        }
+        if let Some(logo) = &self.logo {
+            drawing = drawing.with_logo(Logo::new(logo));
         }
         Ok(drawing)
     }
@@ -476,8 +493,8 @@ impl Encoder {
 impl Encoder {
     /// What is wrong with the image if `message` cannot be read from it.
     pub(crate) fn flaw(&self, message: &[u8]) -> Option<&'static str> {
-        // Images with an outline were read while they were drawn.
-        if self.outline.is_some() {
+        // Images with a shape were read while they were drawn.
+        if self.shape.is_some() {
             return None;
         }
         let image = self.image.clone().into();
@@ -485,54 +502,92 @@ impl Encoder {
             Ok(read) if read == message => None,
             Ok(_) => Some("reading it back gives something else"),
             Err(QoolrError::NotFound) => Some("no code can be found in it"),
-            Err(_) => Some("too many of its tiles cannot be told apart"),
+            Err(_) => Some("too many of its squares cannot be told apart"),
         }
     }
 
     fn drawing_error(&self, error: &QoolrError) -> JsError {
-        let message = match (error, &self.picture) {
-            (QoolrError::UnreadableDrawing, picture) => {
-                let flaw = match picture {
-                    Some((_, Role::Mosaic)) => "the picture leaves too little damage protection",
-                    Some((_, Role::Logo)) => "the logo hides too many tiles",
-                    None => "the outline cuts off too many tiles",
+        let message = match error {
+            QoolrError::UnreadableDrawing => {
+                let flaw = if self.picture.is_some() {
+                    "the picture leaves too little error correction"
+                } else if self.logo.is_some() {
+                    "the logo hides too many squares"
+                } else {
+                    "the shape cuts off too many squares"
                 };
                 explain::invalid(flaw, &self.remedies())
             }
-            (error, _) => explain::encoding(error),
+            error => explain::encoding(error),
         };
         JsError::new(&message)
     }
 
-    /// Changes to the current settings that make the image easier to read.
-    pub(crate) fn remedies(&self) -> Vec<&'static str> {
-        let is_mosaic = matches!(self.picture, Some((_, Role::Mosaic)));
+    /// Changes to the current settings that make room for a longer message.
+    pub(crate) fn enlargements(&self) -> Vec<&'static str> {
+        // With anything less, pictures that the squares form are unreadable.
+        let least = if self.picture.is_some() {
+            ErrorCorrection::High
+        } else {
+            ErrorCorrection::Low
+        };
+        let bits = match &self.colors {
+            Colors::Fixed(palette, _) => palette.bits(),
+            &Colors::Picture(bits) => bits,
+        };
         [
             (
-                self.tile_pixels() < PLENTY_OF_PIXELS,
+                self.side.is_some_and(|side| Some(&side) != SIDES.last()),
+                "a larger code size",
+            ),
+            (self.error_correction > least, "less error correction"),
+            (1 << bits < MOST_COLORS, "more colors"),
+        ]
+        .into_iter()
+        .filter_map(|(is_useful, change)| is_useful.then_some(change))
+        .collect()
+    }
+
+    /// Changes to the current settings that make the image easier to read.
+    pub(crate) fn remedies(&self) -> Vec<&'static str> {
+        let is_picture = self.picture.is_some();
+        [
+            (
+                self.square_pixels() < PLENTY_OF_PIXELS,
                 match self.scale {
-                    Scale::Tile(_) => "more pixels per tile",
+                    Scale::Square(_) => "more pixels per square",
                     Scale::Image(_) => "a larger image size",
                 },
             ),
             (
-                self.redundancy != Redundancy::Extreme,
-                "stronger damage protection",
+                self.error_correction != ErrorCorrection::Extreme,
+                "more error correction",
             ),
-            (self.outline.is_some(), "a wider outline"),
-            // Mosaics fill all the room that a larger code adds.
-            (self.outline.is_some() && !is_mosaic, "a larger code size"),
+            (self.shape.is_some(), "a wider shape"),
+            // Pictures fill all the room that a larger code adds.
+            (self.shape.is_some() && !is_picture, "a larger code size"),
             (
-                self.shape != ModuleShape::Square && !is_mosaic,
-                "square tiles",
+                self.square_style != SquareStyle::Solid && !is_picture,
+                "solid squares",
             ),
-            (self.picture.is_some(), "no picture"),
-            (self.grout.is_some(), "another grout color"),
+            (is_picture, "no picture"),
+            (self.logo.is_some(), "no logo"),
+            (self.background.is_some(), "another background"),
         ]
         .into_iter()
         .filter_map(|(is_useful, remedy)| is_useful.then_some(remedy))
         .collect()
     }
+}
+
+/// Reads a color such as `#fff0dc`, if there is one.
+fn single_color(color: Option<String>) -> Result<Option<[u8; 3]>, JsError> {
+    let parse = |color: String| {
+        parse_color(&color).ok_or_else(|| {
+            JsError::new("Colors are written as # and 6 digits, for example #14183c.")
+        })
+    };
+    color.map(parse).transpose()
 }
 
 /// Finds the setting that is called `name`.
@@ -542,6 +597,19 @@ fn choice<T: Copy>(options: &[(&str, T)], name: &str) -> Result<T, JsError> {
         .find(|(known, _)| *known == name)
         .map(|&(_, option)| option)
         .ok_or_else(|| JsError::new(&format!("There is no setting named {name}.")))
+}
+
+/// Colors of `palette` in the order of the gradient `line`, or from dark to light without one.
+pub(crate) fn ordered(palette: &Palette, line: &[[u8; 3]]) -> Vec<String> {
+    let mut colors = palette.colors().to_vec();
+    if line.is_empty() {
+        colors.sort_by_key(|&[red, green, blue]| {
+            2 * u32::from(red) + 5 * u32::from(green) + u32::from(blue)
+        });
+    } else {
+        colors.sort_by_cached_key(|&color| nearest(line, color));
+    }
+    colors.into_iter().map(hex).collect()
 }
 
 fn parse_colors(name: &str) -> QoolrResult<Colors> {

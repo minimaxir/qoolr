@@ -8,32 +8,32 @@ create_exception!(
     qoolr,
     QoolrError,
     PyException,
-    "A symbol could not be created or read."
+    "A code could not be created or read."
 );
 create_exception!(
     qoolr,
-    PayloadTooLargeError,
+    MessageTooLongError,
     QoolrError,
-    "The payload does not fit in the requested or largest symbol."
+    "The message does not fit in the requested or largest code."
 );
 create_exception!(
     qoolr,
     NotFoundError,
     QoolrError,
-    "No symbol was found in the image."
+    "No code was found in the image."
 );
 create_exception!(
     qoolr,
     UnreadableError,
     QoolrError,
-    "A symbol was found, but too much of it was damaged to recover the payload."
+    "A code was found, but too much of it was damaged to recover the message."
 );
 
 impl From<crate::QoolrError> for PyErr {
     fn from(error: crate::QoolrError) -> Self {
         let message = error.to_string();
         match error {
-            crate::QoolrError::PayloadTooLarge { .. } => PayloadTooLargeError::new_err(message),
+            crate::QoolrError::MessageTooLong { .. } => MessageTooLongError::new_err(message),
             crate::QoolrError::NotFound => NotFoundError::new_err(message),
             crate::QoolrError::Unreadable => UnreadableError::new_err(message),
             _ => QoolrError::new_err(message),

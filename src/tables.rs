@@ -7,14 +7,14 @@ use crate::layout::{Format, Layout, MAX_BITS, interleave, scramble_bits};
 use crate::ldpc::{BLOCK_COLUMNS, Codeword, LdpcCode};
 use crate::linear::certainty;
 
-/// Code bits of all cached tables together, enough for the largest symbol.
+/// Bits of all cached tables together, enough for the largest color code.
 const MAX_CACHED_BITS: usize = 1 << 21;
 /// Agreement of the parity checks, in standard deviations, that chance does not explain.
 const CLEAR_AGREEMENT: f32 = 6.0;
-/// Most code rates that are tried. The anchors of all but the smallest symbols leave no more.
+/// Most code rates that are tried. The anchors of all but the smallest color codes leave no more.
 const MAX_LIKELY: usize = 4;
 /// Largest log-likelihood ratio that a photo may claim for a bit. Two parity checks can still
-/// outvote it, so covered modules that look perfect cannot insist on being right.
+/// outvote it, so covered squares that look perfect cannot insist on being right.
 const MAX_EVIDENCE: f32 = 7.0;
 
 /// Lookup tables for all formats with the same anchors.
@@ -23,11 +23,11 @@ pub(crate) struct FormatTables {
     side: usize,
     /// One code for every rate that the anchors cannot rule out, built when it is needed.
     codes: Vec<(Format, OnceLock<LdpcCode>)>,
-    /// Known label of every module.
+    /// Known label of every square.
     known: Vec<Option<u8>>,
-    /// Module, plane and scrambler bit behind every code bit.
+    /// Square, plane and scrambler bit behind every code bit.
     slots: Vec<Slot>,
-    /// Labels of a symbol whose code bits are all zero.
+    /// Labels of a color code whose code bits are all zero.
     blank: Vec<u8>,
 }
 
@@ -37,20 +37,20 @@ pub(crate) struct Slot(u32);
 
 impl Slot {
     const PLANE_SHIFT: u32 = 1;
-    const MODULE_SHIFT: u32 = 3;
+    const SQUARE_SHIFT: u32 = 3;
 
-    fn new(module: u32, plane: usize, is_flipped: bool) -> Self {
+    fn new(square: u32, plane: usize, is_flipped: bool) -> Self {
         Self(
-            module << Self::MODULE_SHIFT
+            square << Self::SQUARE_SHIFT
                 | (plane as u32) << Self::PLANE_SHIFT
                 | u32::from(is_flipped),
         )
     }
 
-    /// Row-major index of the module.
+    /// Row-major index of the square.
     #[inline(always)]
-    pub(crate) fn module(self) -> usize {
-        (self.0 >> Self::MODULE_SHIFT) as usize
+    pub(crate) fn square(self) -> usize {
+        (self.0 >> Self::SQUARE_SHIFT) as usize
     }
 
     /// Place of the bit in the label, from the most significant one.
@@ -59,7 +59,7 @@ impl Slot {
         (self.0 >> Self::PLANE_SHIFT) as usize % MAX_BITS
     }
 
-    /// Whether the symbol shows the opposite bit.
+    /// Whether the color code shows the opposite bit.
     #[inline(always)]
     pub(crate) fn is_flipped(self) -> bool {
         self.0 & 1 == 1
@@ -73,7 +73,7 @@ impl Slot {
 }
 
 impl FormatTables {
-    /// Tables for `format`, which are kept for the next symbol.
+    /// Tables for `format`, which are kept for the next color code.
     pub(crate) fn shared(format: Format) -> Arc<Self> {
         static CACHE: LazyLock<RwLock<Vec<Arc<FormatTables>>>> = LazyLock::new(RwLock::default);
         let cached = CACHE.read().ok().and_then(|tables| {
@@ -104,7 +104,7 @@ impl FormatTables {
     fn new(format: Format) -> Self {
         let layout = Layout::new(format.size);
         let lift = format.lift();
-        let data = layout.data_modules();
+        let data = layout.data_squares();
         let known = layout.reference_labels(format);
         let mut blank = known
             .iter()
@@ -112,17 +112,17 @@ impl FormatTables {
             .collect::<Vec<_>>();
         let places = data
             .iter()
-            .flat_map(|&module| (0..format.bits).map(move |plane| (module, plane)));
+            .flat_map(|&square| (0..format.bits).map(move |plane| (square, plane)));
         let mut slots = Vec::with_capacity(data.len() * format.bits);
         let bits = scramble_bits(format, slots.capacity());
         slots.extend(
             places
                 .zip(bits)
-                .map(|((module, plane), bit)| Slot::new(module, plane, bit == 1)),
+                .map(|((square, plane), bit)| Slot::new(square, plane, bit == 1)),
         );
         // Bits that are left over after the last code bit are scrambled too.
         for slot in &slots {
-            blank[slot.module()] |= u8::from(slot.is_flipped()) << (format.bits - 1 - slot.plane());
+            blank[slot.square()] |= u8::from(slot.is_flipped()) << (format.bits - 1 - slot.plane());
         }
         interleave(format.size.tiles, &mut slots);
         slots.truncate(BLOCK_COLUMNS * lift);
@@ -142,22 +142,22 @@ impl FormatTables {
         self.codes.iter().any(|(other, _)| *other == format)
     }
 
-    /// Modules per side.
+    /// Squares per side.
     pub(crate) fn side(&self) -> usize {
         self.side
     }
 
-    /// Bits per module.
+    /// Bits per square.
     pub(crate) fn bits(&self) -> usize {
         self.codes[0].0.bits
     }
 
-    /// Known label of every module, row by row; data modules are `None`.
+    /// Known label of every square, row by row; data squares are `None`.
     pub(crate) fn known(&self) -> &[Option<u8>] {
         &self.known
     }
 
-    /// What is known about the bits of every module without a photo.
+    /// What is known about the bits of every square without a photo.
     pub(crate) fn expected(&self) -> Vec<SoftBits> {
         let bits = self.bits();
         let known = self.known.iter();
@@ -204,7 +204,7 @@ impl FormatTables {
         formats.into_iter().map(|(format, _)| format).collect()
     }
 
-    /// Labels of the symbol that carries `codeword`.
+    /// Labels of the color code that carries `codeword`.
     pub(crate) fn labels(&self, codeword: &Codeword) -> Vec<u8> {
         let mut labels = self.blank.clone();
         let top = 1 << (self.bits() - 1);
@@ -215,7 +215,7 @@ impl FormatTables {
                 let mut ones = word & u64::MAX >> (64 - slots.len());
                 while ones != 0 {
                     let slot = slots[ones.trailing_zeros() as usize];
-                    labels[slot.module()] ^= top >> slot.plane();
+                    labels[slot.square()] ^= top >> slot.plane();
                     ones &= ones - 1;
                 }
             }
@@ -223,10 +223,10 @@ impl FormatTables {
         labels
     }
 
-    /// Collects the evidence for every code bit from that for the bits of all modules.
-    pub(crate) fn gather(&self, modules: &[SoftBits]) -> Vec<f32> {
+    /// Collects the evidence for every code bit from that for the bits of all squares.
+    pub(crate) fn gather(&self, squares: &[SoftBits]) -> Vec<f32> {
         let values = self.slots.iter().map(|slot| {
-            let llr = modules[slot.module()][slot.plane()];
+            let llr = squares[slot.square()][slot.plane()];
             slot.turned(llr.clamp(-MAX_EVIDENCE, MAX_EVIDENCE))
         });
         values.collect()
@@ -248,12 +248,12 @@ mod tests {
 
     #[test]
     fn slots_keep_all_their_parts() {
-        for module in [0, 1, 580 * 580 - 1] {
+        for square in [0, 1, 580 * 580 - 1] {
             for (plane, is_flipped) in
                 (0..MAX_BITS).flat_map(|plane| [(plane, false), (plane, true)])
             {
-                let slot = Slot::new(module, plane, is_flipped);
-                assert_eq!(slot.module(), module as usize);
+                let slot = Slot::new(square, plane, is_flipped);
+                assert_eq!(slot.square(), square as usize);
                 assert_eq!((slot.plane(), slot.is_flipped()), (plane, is_flipped));
                 assert_eq!(slot.turned(2.5), if is_flipped { -2.5 } else { 2.5 });
             }
@@ -287,11 +287,11 @@ mod tests {
             let info = (0..code.info_bits() / 8).map(|byte| (byte * byte) as u8);
             let codeword = code.encode(&info.collect::<Vec<_>>());
             let labels = tables.labels(&codeword);
-            let modules = labels
+            let squares = labels
                 .iter()
                 .map(|label| [2, 1, 0, 3].map(|shift| f32::from(label >> shift & 1) - 0.5))
                 .collect::<Vec<_>>();
-            let received = tables.gather(&modules).into_iter();
+            let received = tables.gather(&squares).into_iter();
             let received = received.map(|llr| u8::from(llr > 0.0));
             assert!(received.zip(codeword.to_bits()).all(|(a, b)| a == b));
             let known = tables.known.iter().zip(&labels);

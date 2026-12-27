@@ -1,10 +1,10 @@
-//! Finds a symbol by the grid of its modules when hardly any anchor is intact.
+//! Finds a code by the grid of its squares when hardly any anchor is intact.
 //!
-//! Colors change between modules and never inside of them, so the strength of these changes
-//! repeats with every module, whatever the modules show. This holds for modules with wrong
+//! Colors change between squares and never inside of them, so the strength of these changes
+//! repeats with every square, whatever the squares show. This holds for squares with wrong
 //! colors too. A Fourier transform of small windows reveals direction, width and phase of the
 //! grid, and windows that continue each other show how the surface bends, far more precisely
-//! than single anchors do. What remains are whole numbers of modules, which all anchors and
+//! than single anchors do. What remains are whole numbers of squares, which all anchors and
 //! pilots decide together.
 
 use std::cmp::Ordering;
@@ -30,7 +30,7 @@ const HALF: usize = WINDOW / 2;
 const HOP: usize = 20;
 /// Neighboring windows on each side whose spectra are averaged to find a first direction.
 const COMPANY: usize = 2;
-/// Frequencies of grids to look for, in modules per pixel.
+/// Frequencies of grids to look for, in squares per pixel.
 const FREQUENCIES: Range<f32> = 0.235..0.492;
 /// Power of a wave, relative to noise, from which on a window continues its neighbor's grid.
 const MIN_POWER: f32 = 5.0;
@@ -40,10 +40,10 @@ const MIN_FILL_POWER: f32 = 2.5;
 const MIN_SEED_POWER: f32 = 3.0;
 /// Fewest windows of a grid.
 const MIN_WINDOWS: usize = 3;
-/// Farthest a window may stray from its prediction, in modules.
+/// Farthest a window may stray from its prediction, in squares.
 const MAX_STRAY: f32 = 0.2;
-/// Most modules along each axis that are looked at.
-const MAX_MODULES: usize = 700;
+/// Most squares along each axis that are looked at.
+const MAX_SQUARES: usize = 700;
 
 type Complex = [f32; 2];
 
@@ -73,8 +73,8 @@ impl Edges {
             .pixels()
             .map(|pixel| pixel.0.map(f32::from))
             .collect::<Vec<_>>();
-        // The difference of two blurred copies keeps waves about two modules long, whose
-        // square repeats with every module.
+        // The difference of two blurred copies keeps waves about two squares long, whose
+        // squared value repeats with every square.
         let smooth = blurred(&colors, width);
         let smoother = blurred(&smooth, width);
         let mut values = smooth
@@ -93,15 +93,15 @@ impl Edges {
         self.values.len() / self.width.max(1)
     }
 
-    /// Distance from where a surface puts a `node` to where the module grid around it does, or
-    /// `None` if that is unclear. Only modules between `low` and `high` count.
+    /// Distance from where a surface puts a `node` to where the square grid around it does, or
+    /// `None` if that is unclear. Only squares between `low` and `high` count.
     fn stray(
         &self,
         (surface, pitch): (&Lattice, f32),
         node: Point,
         (low, high): (Point, Point),
     ) -> Option<Stray> {
-        /// Half the side of the square that is looked at, in modules.
+        /// Half the side of the window that is looked at, in squares.
         const REACH: f32 = 6.0;
         /// Weakest wave, relative to noise.
         const MIN_POWER: f32 = 2.5;
@@ -123,13 +123,13 @@ impl Edges {
             (middle - reach).max(0.0) as usize..((middle + reach).max(0.0) as usize + 1).min(limit)
         };
         let columns = range(pixel.x, self.width);
-        let module = node.scaled(pitch);
+        let square = node.scaled(pitch);
         let mut sums = PhaseSums::default();
         for y in range(pixel.y, self.height()) {
             for x in columns.clone() {
                 let offset = Point::new(x as f32 + 0.5, y as f32 + 0.5).minus(pixel);
                 let place = Point::new(slopes[0].dot(offset), slopes[1].dot(offset));
-                let at = module.plus(place);
+                let at = square.plus(place);
                 let is_inside = place.x.abs().max(place.y.abs()) < REACH
                     && (low.x..=high.x).contains(&at.x)
                     && (low.y..=high.y).contains(&at.y);
@@ -144,14 +144,14 @@ impl Edges {
         let power = first.min(second);
         // The grid is ahead of the surface by the phase.
         (power >= MIN_POWER).then(|| Stray {
-            modules: Point::new(round(across) - across, round(along) - along),
+            squares: Point::new(round(across) - across, round(along) - along),
             frame: (right, down),
             power,
         })
     }
 }
 
-/// Weighted sums over pixels that tell how the module grid lies.
+/// Weighted sums over pixels that tell how the square grid lies.
 #[derive(Default)]
 struct PhaseSums {
     /// Waves along both axes, of the values and of the weights alone.
@@ -159,16 +159,16 @@ struct PhaseSums {
     values: f32,
     weights: f32,
     /// Squares of the weighted values, and of the weights.
-    squares: (f32, f32),
+    squared: (f32, f32),
 }
 
 impl PhaseSums {
-    /// Adds a pixel at module coordinates `at`.
+    /// Adds a pixel at square coordinates `at`.
     fn add(&mut self, at: Point, value: f32, weight: f32) {
         self.values += weight * value;
         self.weights += weight;
-        self.squares.0 += (weight * value).powi(2);
-        self.squares.1 += weight * weight;
+        self.squared.0 += (weight * value).powi(2);
+        self.squared.1 += weight * weight;
         for ((wave, total), place) in self.waves.iter_mut().zip([at.x, at.y]) {
             let [real, imaginary] = turn(-place).map(|part| weight * part);
             *wave = [wave[0] + value * real, wave[1] + value * imaginary];
@@ -176,11 +176,11 @@ impl PhaseSums {
         }
     }
 
-    /// Phase of the grid along each axis, which is whole where modules meet, and the power of its
+    /// Phase of the grid along each axis, which is whole where squares meet, and the power of its
     /// wave relative to noise.
     fn phases(self) -> Option<[(f32, f32); 2]> {
         let mean = self.values / self.weights;
-        let noise = self.squares.0 - mean * mean * self.squares.1;
+        let noise = self.squared.0 - mean * mean * self.squared.1;
         (self.weights >= 1.0 && noise > 0.0).then(|| {
             self.waves.map(|(wave, total)| {
                 let wave = [wave[0] - mean * total[0], wave[1] - mean * total[1]];
@@ -190,18 +190,18 @@ impl PhaseSums {
     }
 }
 
-/// How far the module grid lies from where it was expected.
+/// How far the square grid lies from where it was expected.
 #[derive(Debug, Clone, Copy)]
 struct Stray {
-    /// Along both axes. Whole modules cannot be told.
-    modules: Point,
-    /// Pixels to the next module along both axes.
+    /// Along both axes. Whole squares cannot be told.
+    squares: Point,
+    /// Pixels to the next square along both axes.
     frame: (Point, Point),
     /// Power of the weaker wave relative to noise.
     power: f32,
 }
 
-/// Adds whole modules to the `strays` of a grid of places, so that neighbors differ little.
+/// Adds whole squares to the `strays` of a grid of places, so that neighbors differ little.
 ///
 /// The clearest ones go first. Each connected area keeps its typical value.
 fn unwrap(strays: &mut [Option<Stray>], columns: usize, known: &[bool]) {
@@ -238,7 +238,7 @@ fn unwrap(strays: &mut [Option<Stray>], columns: usize, known: &[bool]) {
             ..
         }) = steps.pop()
         {
-            let Some(own) = strays[row * columns + column].map(|stray| stray.modules) else {
+            let Some(own) = strays[row * columns + column].map(|stray| stray.squares) else {
                 continue;
             };
             let next = [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -252,9 +252,9 @@ fn unwrap(strays: &mut [Option<Stray>], columns: usize, known: &[bool]) {
                     && !is_done[index]
                 {
                     is_done[index] = true;
-                    let change = stray.modules.minus(own);
-                    stray.modules = stray
-                        .modules
+                    let change = stray.squares.minus(own);
+                    stray.squares = stray
+                        .squares
                         .minus(Point::new(round(change.x), round(change.y)));
                     steps.push(Step {
                         power: stray.power,
@@ -440,7 +440,7 @@ impl Window {
         let value = self.wave(frequency);
         Wave {
             slope: frequency,
-            // The changes are weakest where modules meet, because the difference of two
+            // The changes are weakest where squares meet, because the difference of two
             // blurred edges is zero there.
             position: value[1].atan2(value[0]) / TAU + 0.5,
             power: power(value) / self.total,
@@ -448,7 +448,7 @@ impl Window {
     }
 }
 
-/// One coordinate of the module grid in the middle of a window.
+/// One coordinate of the square grid in the middle of a window.
 #[derive(Debug, Clone, Copy)]
 struct Wave {
     /// Change of the coordinate per pixel.
@@ -486,7 +486,7 @@ fn transform(line: &mut [Complex; WINDOW], waves: &[Complex; HALF]) {
     }
 }
 
-/// Two waves across each other that may be a module grid, and their strength.
+/// Two waves across each other that may be a square grid, and their strength.
 #[derive(Debug, Clone, Copy)]
 struct Seed {
     strength: f32,
@@ -497,7 +497,7 @@ struct Seed {
 fn strongest_pair(spectrum: &[f32]) -> Option<Seed> {
     /// Waves that are combined.
     const CHOICES: usize = 8;
-    /// Least sine of the angle between the axes and largest ratio of the module's sides.
+    /// Least sine of the angle between the axes and largest ratio of the square's sides.
     const SHAPE: (f32, f32) = (0.7, 2.0);
     let at = |x: i32, y: i32| {
         let wrap = |value: i32| value.rem_euclid(WINDOW as i32) as usize;
@@ -593,7 +593,7 @@ impl Windows {
         (0..self.windows.len()).map(move |index| (index % columns, index / columns))
     }
 
-    /// Lattices of anchors on the clearest module grids of `image` that extend over at least
+    /// Lattices of anchors on the clearest square grids of `image` that extend over at least
     /// `least` windows.
     pub(crate) fn anchorages(&self, least: usize, image: &RgbImage) -> Vec<Anchorage> {
         let grids = self.grids(least.max(MIN_WINDOWS));
@@ -603,7 +603,7 @@ impl Windows {
             .collect()
     }
 
-    /// Finds the clearest module grids that extend over at least `least` windows.
+    /// Finds the clearest square grids that extend over at least `least` windows.
     fn grids(&self, least: usize) -> Vec<Grid> {
         /// Most grids, and most windows to start from.
         const LIMITS: (usize, usize) = (3, 6);
@@ -771,7 +771,7 @@ impl Windows {
     ) -> Option<Lattice> {
         /// Rounds of adding windows and fitting the surface.
         const ROUNDS: usize = 8;
-        /// Farthest an anchor may lie from the surface, in modules.
+        /// Farthest an anchor may lie from the surface, in squares.
         const MAX_ERROR: f32 = 0.35;
         let near = |pixel: f32, limit: usize| {
             ((pixel / HOP as f32).round().max(0.0) as usize).min(limit - 1)
@@ -808,12 +808,12 @@ impl Windows {
                 .pixel(node.plus(Point::new(0.5, 0.0)))
                 .minus(surface.pixel(node.minus(Point::new(0.5, 0.0))));
             surface.pixel(node).minus(pixel).length()
-                < MAX_ERROR * step.length() / pitch.modules() as f32
+                < MAX_ERROR * step.length() / pitch.squares() as f32
         });
         grid.surface()
     }
 
-    /// A copy of the surface of `anchorage` that follows the module grid more closely around a
+    /// A copy of the surface of `anchorage` that follows the square grid more closely around a
     /// square grid of lattice `nodes`, or `None` if that grid is mostly unclear.
     pub(crate) fn polished(
         &self,
@@ -825,13 +825,13 @@ impl Windows {
         const ROUNDS: usize = 6;
         /// Smallest share of nodes with a clear grid.
         const MIN_SHARE: f32 = 0.125;
-        /// Modules between the outermost nodes and the area that is looked at, which leaves out
-        /// the border of the symbol.
+        /// Squares between the outermost nodes and the area that is looked at, which leaves out
+        /// the border of the code.
         const MARGIN: f32 = 1.5;
         let (Some(first), Some(last)) = (nodes.first(), nodes.last()) else {
             return None;
         };
-        let pitch = anchorage.pitch.modules() as f32;
+        let pitch = anchorage.pitch.squares() as f32;
         let margin = Point::new(MARGIN, MARGIN);
         let low = Point::new(first.x.min(last.x), first.y.min(last.y)).scaled(pitch);
         let high = Point::new(first.x.max(last.x), first.y.max(last.y)).scaled(pitch);
@@ -850,11 +850,11 @@ impl Windows {
             unwrap(&mut strays, nodes.len().isqrt(), known);
             let pairs = nodes.iter().zip(strays).filter_map(|(&node, stray)| {
                 let Stray {
-                    modules,
+                    squares,
                     frame: (right, down),
                     ..
                 } = stray?;
-                let shift = right.scaled(modules.x).plus(down.scaled(modules.y));
+                let shift = right.scaled(squares.x).plus(down.scaled(squares.y));
                 Some((node, surface.pixel(node).plus(shift)))
             });
             polished = Some(surface.bent_through(&pairs.collect::<Vec<_>>()));
@@ -867,7 +867,7 @@ impl Windows {
     fn extend(&self, grid: &mut Grid, keys: Vec<Key>) -> Option<usize> {
         let surface = grid.surface()?;
         let plane = surface.plane.inverse()?;
-        let pitch = grid.pitch.modules() as f32;
+        let pitch = grid.pitch.squares() as f32;
         let found = keys
             .into_par_iter()
             .filter_map(|key| {
@@ -881,7 +881,7 @@ impl Windows {
     }
 }
 
-/// Module coordinates of a surface, whose anchors are `pitch` modules apart, at a pixel. `plane`
+/// Square coordinates of a surface, whose anchors are `pitch` squares apart, at a pixel. `plane`
 /// is the inverse of its plane.
 fn predict(
     (surface, pitch): (&Lattice, f32),
@@ -900,15 +900,15 @@ fn predict(
         plane.apply(at).minus(node).scaled(pitch)
     };
     let (across, down) = (beside(1.0, 0.0), beside(0.0, 1.0));
-    let module = node.scaled(pitch);
+    let square = node.scaled(pitch);
     let wave = |position: f32, slope: Point| Wave {
         slope,
         position,
         power: 0.0,
     };
     let waves = [
-        wave(module.x, Point::new(across.x, down.x)),
-        wave(module.y, Point::new(across.y, down.y)),
+        wave(square.x, Point::new(across.x, down.x)),
+        wave(square.y, Point::new(across.y, down.y)),
     ];
     waves
         .iter()
@@ -945,7 +945,7 @@ impl Ord for Step {
     }
 }
 
-/// A part of the photo in which modules are counted from a common, arbitrary origin.
+/// A part of the photo in which squares are counted from a common, arbitrary origin.
 struct Grid {
     /// Assumed distance between anchors.
     pitch: Pitch,
@@ -957,7 +957,7 @@ struct Grid {
 impl Grid {
     /// Smooth surface through all windows, whose lattice nodes are one tile apart.
     fn surface(&self) -> Option<Lattice> {
-        let tile = self.pitch.modules() as f32;
+        let tile = self.pitch.squares() as f32;
         let pairs = self.windows.iter().map(|(&key, [column, row])| {
             let node = Point::new(column.position / tile, row.position / tile);
             (node, Windows::center(key))
@@ -969,7 +969,7 @@ impl Grid {
         )
     }
 
-    /// Smallest rectangle of modules, by first column, first row and size, around all windows.
+    /// Smallest rectangle of squares, by first column, first row and size, around all windows.
     fn bounds(&self) -> ((i32, i32), (usize, usize)) {
         /// Pixels around the middle of a window that count.
         const REACH: f32 = 0.6 * HALF as f32;
@@ -984,7 +984,7 @@ impl Grid {
             let first = low.floor() as i32;
             (
                 first,
-                ((high.ceil() as i32 - first) as usize).min(MAX_MODULES),
+                ((high.ceil() as i32 - first) as usize).min(MAX_SQUARES),
             )
         };
         let (columns, rows) = (along(0), along(1));
@@ -999,13 +999,13 @@ impl Grid {
             return Vec::new();
         };
         let (first, size) = self.bounds();
-        let modules = Brightness::new(image, (&surface, self.pitch), first, size);
-        // Wherever anchors stand, the grid of the modules is the same.
+        let squares = Brightness::new(image, (&surface, self.pitch), first, size);
+        // Wherever anchors stand, the grid of the squares is the same.
         let combs = Pitch::ALL.map(|pitch| {
-            let side = pitch.modules();
+            let side = pitch.squares();
             let mut combs = (0..side * side)
                 .map(|index| (index % side, index / side))
-                .map(|start| (modules.comb(start, pitch), start))
+                .map(|start| (squares.comb(start, pitch), start))
                 .collect::<Vec<_>>();
             combs.sort_by(|a, b| b.0.total_cmp(&a.0));
             combs.truncate(CHOICES.0);
@@ -1024,14 +1024,14 @@ impl Grid {
             };
             lattices.extend(combs.into_iter().filter_map(|(_, start)| {
                 let node = |first: i32, start: usize| {
-                    (first + start as i32 + (ANCHOR / 2) as i32) as f32 / pitch.modules() as f32
+                    (first + start as i32 + (ANCHOR / 2) as i32) as f32 / pitch.squares() as f32
                 };
                 let origin = Point::new(node(first.0, start.0), node(first.1, start.1));
                 Some(Anchorage {
                     surface: surface.moved(origin)?,
                     pitch,
-                    columns: (size.0 - start.0).div_ceil(pitch.modules()),
-                    agreements: modules.agreements(start, pitch).collect(),
+                    columns: (size.0 - start.0).div_ceil(pitch.squares()),
+                    agreements: squares.agreements(start, pitch).collect(),
                     doubt: 0.0,
                 })
             }));
@@ -1051,12 +1051,12 @@ pub(crate) struct Anchorage {
     /// How well each node agrees with an anchor, from -1 to 1. The sign tells the direction of
     /// the bright quadrants. `None` outside of the photo.
     pub(crate) agreements: Vec<Option<f32>>,
-    /// Evidence, in nats, that symbols need in addition, because many lattices were tried.
+    /// Evidence, in nats, that codes need in addition, because many lattices were tried.
     pub(crate) doubt: f32,
 }
 
 impl Anchorage {
-    /// Largest evidence, in nats, that the anchors of any symbol can give.
+    /// Largest evidence, in nats, that the anchors of any code can give.
     pub(crate) fn evidence(&self) -> f32 {
         let agreements = self.agreements.iter().flatten();
         let nats = agreements.map(|&agreement| {
@@ -1066,7 +1066,8 @@ impl Anchorage {
         nats.sum()
     }
 
-    /// Looks for anchors of some pitch on a surface, at some `nodes` of its lattice and around them.
+    /// Looks for anchors of some pitch on a surface, at some `nodes` of its lattice and around
+    /// them.
     pub(crate) fn around<'a>(
         (surface, pitch): (&Lattice, Pitch),
         nodes: impl Iterator<Item = &'a (i32, i32)>,
@@ -1079,20 +1080,20 @@ impl Anchorage {
         let (left, top, right, bottom) = bounds(nodes);
         let count = |low: i32, high: i32| (high - low + 2 * REACH + 1) as usize;
         let columns = count(left, right);
-        let start = |low: i32| (low - REACH) * pitch.modules() as i32 - (ANCHOR / 2) as i32;
-        let side = |count: usize| (count - 1) * pitch.modules() + ANCHOR;
+        let start = |low: i32| (low - REACH) * pitch.squares() as i32 - (ANCHOR / 2) as i32;
+        let side = |count: usize| (count - 1) * pitch.squares() + ANCHOR;
         let size = (side(columns), side(count(top, bottom)));
-        let modules = Brightness::new(image, (surface, pitch), (start(left), start(top)), size);
+        let squares = Brightness::new(image, (surface, pitch), (start(left), start(top)), size);
         Some(Self {
             surface: surface.moved(node((left - REACH, top - REACH)))?,
             pitch,
             columns,
-            agreements: modules.agreements((0, 0), pitch).collect(),
+            agreements: squares.agreements((0, 0), pitch).collect(),
             doubt: DOUBT,
         })
     }
 
-    /// Whether the symbol seems to be uncovered around a node.
+    /// Whether the code seems to be uncovered around a node.
     pub(crate) fn is_open(&self, node: (i32, i32)) -> bool {
         /// Agreement that shows an anchor.
         const FOUND: f32 = 0.4;
@@ -1141,23 +1142,23 @@ fn brightness_at(image: &RgbImage, at: Point) -> Option<f32> {
     })
 }
 
-/// Normalized correlation of `values` with an anchor whose first module is bright.
+/// Normalized correlation of `values` with an anchor whose first square is bright.
 fn correlation<'a>(values: impl IntoIterator<Item = &'a [f32; ANCHOR]>, floor: f32) -> f32 {
     const COUNT: f32 = (ANCHOR * ANCHOR) as f32;
-    let (mut sum, mut squares, mut contrast) = (0.0, 0.0, 0.0);
+    let (mut sum, mut squared, mut contrast) = (0.0, 0.0, 0.0);
     for (down, line) in values.into_iter().enumerate() {
         for (across, value) in line.iter().enumerate() {
             let is_first = (down < ANCHOR / 2) == (across < ANCHOR / 2);
             sum += value;
-            squares += value * value;
+            squared += value * value;
             contrast += if is_first { *value } else { -value };
         }
     }
-    let variance = squares / COUNT - (sum / COUNT).powi(2) + floor;
+    let variance = squared / COUNT - (sum / COUNT).powi(2) + floor;
     contrast / COUNT / variance.max(1e-9).sqrt()
 }
 
-/// Luma of a rectangle of modules, or not a number outside of the photo.
+/// Luma of a rectangle of squares, or not a number outside of the photo.
 struct Brightness {
     columns: usize,
     rows: usize,
@@ -1173,8 +1174,8 @@ impl Brightness {
         (columns, rows): (usize, usize),
     ) -> Self {
         let steps = |first: i32, count: usize| Steps {
-            first: (first as f32 + 0.5) / pitch.modules() as f32,
-            step: 1.0 / pitch.modules() as f32,
+            first: (first as f32 + 0.5) / pitch.squares() as f32,
+            step: 1.0 / pitch.squares() as f32,
             count,
         };
         let raster = surface.raster((steps(first.0, columns), steps(first.1, rows)), 1.0);
@@ -1182,10 +1183,10 @@ impl Brightness {
             .flat_map(|row| raster.row(row))
             .map(|at| brightness_at(image, at).unwrap_or(f32::NAN))
             .collect::<Vec<_>>();
-        let (mut sum, mut squares, mut count) = (0.0, 0.0, 1e-6);
+        let (mut sum, mut squared, mut count) = (0.0, 0.0, 1e-6);
         for value in values.iter().filter(|value| !value.is_nan()) {
             sum += value;
-            squares += value * value;
+            squared += value * value;
             count += 1.0;
         }
         let mean: f32 = sum / count;
@@ -1193,12 +1194,12 @@ impl Brightness {
             columns,
             rows,
             values,
-            variance: squares / count - mean * mean,
+            variance: squared / count - mean * mean,
         }
     }
 
-    /// Normalized correlation of the modules from `(column, row)` on with an anchor whose first
-    /// module is bright.
+    /// Normalized correlation of the squares from `(column, row)` on with an anchor whose first
+    /// square is bright.
     fn agreement(&self, (column, row): (usize, usize)) -> Option<f32> {
         /// Share of the photo's variance that is added, so that noise in plain areas does not
         /// count.
@@ -1214,15 +1215,15 @@ impl Brightness {
 
     /// Agreements at all nodes of the lattice whose first anchor starts at `start`.
     fn agreements(&self, start: (usize, usize), pitch: Pitch) -> impl Iterator<Item = Option<f32>> {
-        let rows = (start.1..self.rows).step_by(pitch.modules());
-        let columns = (start.0..self.columns).step_by(pitch.modules());
+        let rows = (start.1..self.rows).step_by(pitch.squares());
+        let columns = (start.0..self.columns).step_by(pitch.squares());
         rows.flat_map(move |row| columns.clone().map(move |column| (column, row)))
             .map(|place| self.agreement(place))
     }
 
     /// Evidence that there are anchors at the nodes of a lattice.
     fn comb(&self, start: (usize, usize), pitch: Pitch) -> f32 {
-        /// Mean square of the correlation with random modules.
+        /// Mean square of the correlation with random squares.
         const CHANCE: f32 = 1.0 / (ANCHOR * ANCHOR) as f32;
         let (mut sum, mut count) = (0.0, 0.0);
         for agreement in self.agreements(start, pitch).flatten() {
@@ -1238,20 +1239,20 @@ mod tests {
     use super::*;
     use crate::hash::mix;
 
-    /// Pixels per module.
-    const MODULE: f32 = 2.7;
+    /// Pixels per square.
+    const SQUARE: f32 = 2.7;
 
-    /// Module coordinates of a pixel in [`photo`], whose grid is turned and gently bent.
-    fn module(at: Point) -> Point {
+    /// Square coordinates of a pixel in [`photo`], whose grid is turned and gently bent.
+    fn square(at: Point) -> Point {
         let (sin, cos) = 0.3_f32.sin_cos();
         let bend = 0.6 * (at.x / 60.0).sin();
         Point::new(
-            (cos * at.x + sin * at.y) / MODULE + 20.0,
-            (cos * at.y - sin * at.x) / MODULE + 80.0 + bend,
+            (cos * at.x + sin * at.y) / SQUARE + 20.0,
+            (cos * at.y - sin * at.x) / SQUARE + 80.0 + bend,
         )
     }
 
-    /// Random modules, among which anchors stand at whole tiles.
+    /// Random squares, among which anchors stand at whole tiles.
     fn photo() -> RgbImage {
         let color = |place: Point| {
             let (column, row) = (place.x.floor() as i64, place.y.floor() as i64);
@@ -1272,7 +1273,7 @@ mod tests {
             let samples = (0..16).map(|index| {
                 let offset = |place: u32| (place as f32 + 0.5) / 4.0;
                 let at = Point::new(x as f32 + offset(index % 4), y as f32 + offset(index / 4));
-                color(module(at))
+                color(square(at))
             });
             let sum = samples.fold([0.0; 3], |sum: Color, color| {
                 [0, 1, 2].map(|channel| sum[channel] + color[channel])
@@ -1281,9 +1282,9 @@ mod tests {
         })
     }
 
-    /// Distance, in modules, from the nearest place where the grid lines up with `lattice`.
+    /// Distance, in squares, from the nearest place where the grid lines up with `lattice`.
     fn error(lattice: &Lattice, node: Point) -> f32 {
-        let place = module(lattice.pixel(node)).minus(node.scaled(TILE as f32));
+        let place = square(lattice.pixel(node)).minus(node.scaled(TILE as f32));
         Point::new(place.x - place.x.round(), place.y - place.y.round()).length()
     }
 
@@ -1308,10 +1309,10 @@ mod tests {
     }
 
     #[test]
-    fn unwrapping_removes_whole_modules() {
+    fn unwrapping_removes_whole_squares() {
         let stray = |x: f32, power: f32| {
             Some(Stray {
-                modules: Point::new(x, 0.0),
+                squares: Point::new(x, 0.0),
                 frame: (Point::default(), Point::default()),
                 power,
             })
@@ -1321,7 +1322,7 @@ mod tests {
         let is_known = [true, false, false, false, false, false];
         unwrap(&mut strays, 6, &is_known);
         for (stray, expected) in strays.iter().zip([0.1, 0.4, 0.7, 1.0, 1.3, 1.6]) {
-            let found = stray.expect("none was removed").modules.x;
+            let found = stray.expect("none was removed").squares.x;
             assert!((found - expected).abs() < 1e-5, "{found} {expected}");
         }
     }
@@ -1334,10 +1335,10 @@ mod tests {
         assert!(best.evidence() > 30.0, "{}", best.evidence());
         for row in 1..4 {
             for column in 1..4 {
-                // The middle of an anchor lies two modules after its start.
+                // The middle of an anchor lies two squares after its start.
                 let node = Point::new(column as f32, row as f32);
                 let pixel = best.surface.pixel(node);
-                let place = module(pixel)
+                let place = square(pixel)
                     .minus(Point::new(2.0, 2.0))
                     .scaled(1.0 / TILE as f32);
                 let error = Point::new(place.x - place.x.round(), place.y - place.y.round());
@@ -1363,7 +1364,7 @@ mod tests {
         let flat = Homography::fit(
             &[(0.0, 0.0), (300.0, 0.0), (300.0, 260.0), (0.0, 260.0)].map(|(x, y)| {
                 let pixel = Point::new(x, y);
-                let place = module(Point::new(0.0, y).plus(Point::new(x, 0.0)));
+                let place = square(Point::new(0.0, y).plus(Point::new(x, 0.0)));
                 let bend = Point::new(0.0, 0.6 * (x / 60.0).sin());
                 (place.minus(bend).scaled(1.0 / TILE as f32), pixel)
             }),
@@ -1392,11 +1393,11 @@ mod tests {
     fn anchors_agree_with_the_lattice_in_place() {
         let image = photo();
         let flat = |node: Point| {
-            // Newton steps invert the map from pixels to modules.
+            // Newton steps invert the map from pixels to squares.
             let target = node.scaled(TILE as f32).plus(Point::new(2.0, 2.0));
             let mut pixel = Point::new(150.0, 130.0);
             for _ in 0..8 {
-                let error = target.minus(module(pixel)).scaled(MODULE);
+                let error = target.minus(square(pixel)).scaled(SQUARE);
                 let (sin, cos) = 0.3_f32.sin_cos();
                 let step = Point::new(cos * error.x - sin * error.y, sin * error.x + cos * error.y);
                 pixel = pixel.plus(step);

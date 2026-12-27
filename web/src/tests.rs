@@ -6,7 +6,7 @@ use wasm_bindgen_test::wasm_bindgen_test;
 
 use crate::encoder::predict_limit;
 use crate::{
-    Code, Condition, Encoder, Severity, StressTest, decode, decode_pixels, explain,
+    Condition, DecodedCode, Encoder, Severity, StressTest, decode, decode_pixels, explain,
     palette_samples, picture,
 };
 
@@ -64,8 +64,8 @@ fn png_files_keep_every_pixel_and_store_opacity_only_if_needed() {
     }
 }
 
-fn all_texts(codes: &[Code]) -> Vec<String> {
-    codes.iter().filter_map(Code::text).collect()
+fn all_texts(codes: &[DecodedCode]) -> Vec<String> {
+    codes.iter().filter_map(DecodedCode::text).collect()
 }
 
 fn texts(file: &[u8]) -> Vec<String> {
@@ -93,12 +93,16 @@ fn files_give_the_text_back() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn every_shape_and_grout_can_be_read() {
-    for shape in ["tiles", "square", "fluid", "dots", "diamonds"] {
-        for grout in [None, Some("#000000"), Some("#8a9396")] {
+fn every_square_style_and_background_can_be_read() {
+    for style in ["solid", "fluid", "dots", "rounded", "diamonds"] {
+        for background in [None, Some("#000000"), Some("#8a9396")] {
             let mut encoder = encoder("retro8");
-            assert!(encoder.set_shape(shape).is_ok());
-            assert!(encoder.set_grout(grout.map(str::to_owned)).is_ok());
+            assert!(encoder.set_square_style(style).is_ok());
+            assert!(
+                encoder
+                    .set_background(background.map(str::to_owned))
+                    .is_ok()
+            );
             make(&mut encoder, TEXT);
         }
     }
@@ -116,44 +120,67 @@ fn transparent_images_show_only_the_code() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn own_images_work_as_outline_mosaic_and_logo() {
-    let mut outlined = encoder("sunset8");
-    assert!(outlined.set_outline(Some(disc())).is_ok());
-    make(&mut outlined, TEXT);
-    assert_eq!(texts(&outlined.png().unwrap_or_default()), [TEXT]);
+fn own_images_work_as_shape_picture_and_logo() {
+    let mut shaped = encoder("sunset8");
+    assert!(shaped.set_shape(Some(disc())).is_ok());
+    make(&mut shaped, TEXT);
+    assert_eq!(texts(&shaped.png().unwrap_or_default()), [TEXT]);
 
-    for role in ["mosaic", "logo"] {
+    for (picture, logo) in [(Some(disc()), None), (None, Some(disc()))] {
         for palette in ["sunset8", "picture8"] {
             let mut encoder = encoder(palette);
-            assert!(encoder.set_picture(Some(disc()), role).is_ok());
+            assert!(encoder.set_picture(picture.clone()).is_ok());
+            assert!(encoder.set_logo(logo.clone()).is_ok());
             make(&mut encoder, TEXT);
         }
     }
     let mut removed = encoder("sunset8");
-    assert!(removed.set_outline(Some(disc())).is_ok());
-    assert!(removed.set_outline(None).is_ok());
+    assert!(removed.set_shape(Some(disc())).is_ok());
+    assert!(removed.set_shape(None).is_ok());
     make(&mut removed, TEXT);
     assert_eq!(removed.side(), 22);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn supplied_outlines_can_be_read() {
+fn shapes_have_a_line_only_if_asked_for() {
+    let mut encoder = encoder("retro8");
+    assert!(encoder.set_shape(Some(disc())).is_ok());
+    for (color, squares, width) in [
+        (None, None, "0"),
+        (Some("#c8285a"), None, "2"),
+        (Some("#c8285a"), Some(0.5), "1"),
+        (None, Some(5.0), "2"),
+    ] {
+        assert!(encoder.set_outline_color(color.map(str::to_owned)).is_ok());
+        if let Some(squares) = squares {
+            encoder.set_outline_width(squares);
+        }
+        make(&mut encoder, TEXT);
+        let svg = encoder.svg().unwrap_or_default();
+        assert!(svg.contains(&format!("stroke-width=\"{width}\"")));
+        assert_eq!(svg.contains("stroke=\"#c8285a\""), color.is_some());
+        assert_eq!(texts(&encoder.png().unwrap_or_default()), [TEXT]);
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn supplied_shapes_can_be_read() {
     for file in [
-        &include_bytes!("../outlines/apple.webp")[..],
-        include_bytes!("../outlines/cat.webp"),
-        include_bytes!("../outlines/cloud.webp"),
-        include_bytes!("../outlines/dove.webp"),
-        include_bytes!("../outlines/frog.webp"),
-        include_bytes!("../outlines/github.webp"),
-        include_bytes!("../outlines/heart.webp"),
-        include_bytes!("../outlines/house.webp"),
-        include_bytes!("../outlines/key.webp"),
-        include_bytes!("../outlines/leaf.webp"),
-        include_bytes!("../outlines/moon.webp"),
-        include_bytes!("../outlines/star.webp"),
+        &include_bytes!("../shapes/apple.webp")[..],
+        include_bytes!("../shapes/cat.webp"),
+        include_bytes!("../shapes/cloud.webp"),
+        include_bytes!("../shapes/dove.webp"),
+        include_bytes!("../shapes/frog.webp"),
+        include_bytes!("../shapes/github.webp"),
+        include_bytes!("../shapes/heart.webp"),
+        include_bytes!("../shapes/house.webp"),
+        include_bytes!("../shapes/key.webp"),
+        include_bytes!("../shapes/leaf.webp"),
+        include_bytes!("../shapes/moon.webp"),
+        include_bytes!("../shapes/star.webp"),
     ] {
         let mut encoder = encoder("retro8");
-        assert!(encoder.set_outline(Some(file.into())).is_ok());
+        assert!(encoder.set_shape(Some(file.into())).is_ok());
         make(&mut encoder, TEXT);
     }
 }
@@ -165,36 +192,33 @@ fn invalid_images_are_noticed_and_explained() {
     let flaw = encoder.flaw(b"another text").expect("the texts differ");
     assert_eq!(
         explain::invalid(flaw, &encoder.remedies()),
-        "This image is not a valid code: reading it back gives something else. Try stronger damage \
-         protection or square tiles."
+        "This image is not a valid code: reading it back gives something else. Try more error \
+         correction or solid squares."
     );
     assert!(
         Encoder::new().flaw(TEXT.as_bytes()).is_some(),
         "nothing was drawn"
     );
 
-    encoder.set_tile_pixels(1);
-    assert!(encoder.set_grout(Some("#000000".into())).is_ok());
+    encoder.set_square_pixels(1);
+    assert!(encoder.set_background(Some("#000000".into())).is_ok());
     let remedies = encoder.remedies();
-    assert!(remedies.contains(&"more pixels per tile"));
+    assert!(remedies.contains(&"more pixels per square"));
     encoder.set_image_pixels(24);
     assert!(encoder.remedies().contains(&"a larger image size"));
-    assert!(remedies.contains(&"another grout color"));
+    assert!(remedies.contains(&"another background"));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn stronger_protection_repairs_mosaics() {
+fn more_error_correction_repairs_pictures() {
     let mut encoder = encoder("retro8");
-    assert!(encoder.set_picture(Some(disc()), "mosaic").is_ok());
-    assert!(encoder.set_protection("low").is_ok());
+    assert!(encoder.set_picture(Some(disc())).is_ok());
+    assert!(encoder.set_error_correction("low").is_ok());
     assert_eq!(encoder.store(TEXT.as_bytes()), Ok(()));
     assert_eq!(encoder.drawn().err(), Some(QoolrError::UnreadableDrawing));
-    assert_eq!(
-        encoder.remedies(),
-        ["stronger damage protection", "no picture"]
-    );
+    assert_eq!(encoder.remedies(), ["more error correction", "no picture"]);
 
-    assert!(encoder.set_protection("medium").is_ok());
+    assert!(encoder.set_error_correction("medium").is_ok());
     make(&mut encoder, TEXT);
 }
 
@@ -202,13 +226,18 @@ fn stronger_protection_repairs_mosaics() {
 fn text_that_does_not_fit_is_explained() {
     let mut encoder = encoder("rgb8");
     encoder.set_side(Some(58));
-    let error = encoder.store(noise(5000).as_bytes()).expect_err("too long");
-    let message = explain::encoding(&error);
+    let error = encoder.store(noise(5000).as_bytes());
+    let Err(QoolrError::MessageTooLong { length, capacity }) = error else {
+        panic!("{error:?}");
+    };
+    let message = explain::too_long(length, capacity, &encoder.enlargements());
     assert!(
         message.starts_with("This is too long: it takes 4"),
         "{message}"
     );
     assert!(message.contains("and 562 fit"), "{message}");
+    let advice = "choose a larger code size, less error correction or more colors.";
+    assert!(message.ends_with(advice), "{message}");
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -241,16 +270,16 @@ fn the_longest_text_is_predicted() {
 fn images_stay_within_the_limit_of_canvases() {
     let mut encoder = encoder("rgb8");
     make(&mut encoder, TEXT);
-    assert_eq!((encoder.tile_pixels(), encoder.pixels()), (32, 24 * 32));
+    assert_eq!((encoder.square_pixels(), encoder.pixels()), (32, 24 * 32));
     encoder.set_side(Some(580));
     make(&mut encoder, TEXT);
-    assert_eq!((encoder.tile_pixels(), encoder.pixels()), (7, 582 * 7));
+    assert_eq!((encoder.square_pixels(), encoder.pixels()), (7, 582 * 7));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn tiles_fill_the_requested_image_size() {
+fn squares_fill_the_requested_image_size() {
     let mut encoder = encoder("rgb8");
-    for (side, pixels, tile) in [
+    for (side, pixels, square) in [
         (22, 2048, 85),
         (22, 640, 26),
         (580, 2048, 3),
@@ -261,8 +290,12 @@ fn tiles_fill_the_requested_image_size() {
         encoder.set_side(Some(side));
         encoder.set_image_pixels(pixels);
         make(&mut encoder, TEXT);
-        let size = (encoder.tile_pixels(), encoder.pixels());
-        assert_eq!(size, (tile, (side as u32 + 2) * tile), "{side}, {pixels}");
+        let size = (encoder.square_pixels(), encoder.pixels());
+        assert_eq!(
+            size,
+            (square, (side as u32 + 2) * square),
+            "{side}, {pixels}"
+        );
     }
 }
 
@@ -278,6 +311,8 @@ fn colors_follow_the_gradient() {
 
     assert_eq!(palette_samples("sunset", 8).len(), 8);
     assert_eq!(palette_samples("sunset", 8)[0], "#1b0b3b");
+    let inks = ["#ffffff", "#000000", "#00aeef", "#ec008c"];
+    assert_eq!(palette_samples("cmyk", 4), inks);
     assert!(palette_samples("no such palette", 8).is_empty());
 }
 
@@ -294,13 +329,13 @@ fn settings_change_the_longest_text() {
     assert!(encoder.set_palette("retro16").is_ok());
     let more_colors = limit(&mut encoder);
     assert!(more_colors > first);
-    assert!(encoder.set_protection("low").is_ok());
-    let less_parity = limit(&mut encoder);
-    assert!(less_parity > more_colors);
+    assert!(encoder.set_error_correction("low").is_ok());
+    let less_correction = limit(&mut encoder);
+    assert!(less_correction > more_colors);
     encoder.set_side(Some(220));
     let larger = limit(&mut encoder);
-    assert!(larger > less_parity);
-    assert!(encoder.set_outline(Some(disc())).is_ok());
+    assert!(larger > less_correction);
+    assert!(encoder.set_shape(Some(disc())).is_ok());
     let cut = limit(&mut encoder);
     assert!(cut.is_some() && cut < larger);
 
@@ -330,7 +365,7 @@ fn photo_of(texts: &[&str]) -> RgbaImage {
     let mut photo = RgbaImage::from_pixel(width, 420, Rgba([200, 205, 210, 255]));
     for (text, left) in texts.iter().zip((20..).step_by(440)) {
         let mut encoder = encoder("rgb8");
-        encoder.set_tile_pixels(4);
+        encoder.set_square_pixels(4);
         make(&mut encoder, text);
         let code = open_image(&encoder.png().unwrap_or_default()).expect("a PNG file");
         qoolr::image::imageops::overlay(&mut photo, &code, left, 30);
@@ -360,7 +395,7 @@ fn several_codes_in_one_photo_are_numbered_in_order() {
                 .all(|x| (left..left + 440.0).contains(x))
         );
     }
-    assert!(reading.problems().is_empty() && reading.unread_corners().is_empty());
+    assert!(reading.errors().is_empty() && reading.unreadable_corners().is_empty());
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -381,9 +416,9 @@ fn a_damaged_code_does_not_hide_the_others() {
         panic!("the photo is an image");
     };
     assert_eq!(all_texts(&reading.take_codes()), ["intact"]);
-    assert_eq!(reading.unread_corners().len(), 8);
+    assert_eq!(reading.unreadable_corners().len(), 8);
     assert_eq!(
-        reading.problems(),
+        reading.errors(),
         ["Code 2: Too much of this code is damaged or blurred. Take a closer, sharper photo."]
     );
 }
@@ -395,7 +430,7 @@ fn files_come_back_from_pixels() {
         let mut encoder = encoder("rgb8");
         encoder.set_file_name(Some("data.bin".into()));
         encoder.set_media_type(Some("application/octet-stream".into()));
-        assert!(encoder.set_picture(picture.clone(), "mosaic").is_ok());
+        assert!(encoder.set_picture(picture.clone()).is_ok());
         assert!(encoder.encode(&file).is_ok() && encoder.draw().is_ok());
         assert_eq!(encoder.flaw(&file), None);
 
@@ -406,7 +441,7 @@ fn files_come_back_from_pixels() {
         };
         let codes = reading.take_codes();
         assert_eq!(codes.len(), 1);
-        assert_eq!((codes[0].bytes(), codes[0].text()), (file.to_vec(), None));
+        assert_eq!((codes[0].message(), codes[0].text()), (file.to_vec(), None));
         assert_eq!(codes[0].file_name().as_deref(), Some("data.bin"));
         let media_type = codes[0].media_type();
         assert_eq!(media_type.as_deref(), Some("application/octet-stream"));
@@ -432,7 +467,7 @@ fn unusable_files_are_explained() {
     let Ok(mut reading) = decode(&blank.expect("a small image"), None) else {
         panic!("a blank image is an image");
     };
-    assert!(reading.take_codes().is_empty() && reading.problems().is_empty());
+    assert!(reading.take_codes().is_empty() && reading.errors().is_empty());
 }
 
 /// Every condition with whether `text` was read under it.

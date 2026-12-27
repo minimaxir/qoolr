@@ -1,7 +1,7 @@
-//! Outlines that give symbols a shape other than a square.
+//! Outlines that give codes a shape other than a square.
 //!
-//! Modules outside the outline are not drawn. To the reader they look like a covered part of
-//! the symbol, and the encoder makes up for them with error correction, so a shaped symbol
+//! Squares outside the outline are not drawn. To the reader they look like a covered part of
+//! the code, and the encoder makes up for them with error correction, so a shaped code
 //! needs no mark that says so.
 
 use std::collections::HashMap;
@@ -28,45 +28,45 @@ const TRACED_PIXELS: u32 = 320;
 /// Nominal size of the icon that is traced. Wide ones exceed it.
 #[cfg(feature = "icons")]
 const ICON_PIXELS: u32 = 240;
-/// Share of a module that must be visible to count on it.
+/// Share of a square that must be visible to count on it.
 const MIN_COVERAGE: f32 = 0.9;
-/// Fewest anchors that find a symbol reliably.
+/// Fewest anchors that find a code reliably.
 const MIN_ANCHORS: usize = 13;
 
-/// Outline of a symbol.
+/// A shape that codes are cut into.
 ///
-/// The symbol keeps its square grid, and the outline cuts it off. Modules that are cut off
+/// The code keeps its grid, and the outline of the shape cuts it off. Squares that are cut off
 /// reduce the capacity like any other damage would, only that the encoder accounts for them.
 ///
 /// # Examples
 ///
 /// ```
 /// # #[cfg(feature = "icons")] {
-/// use qoolr::{Mask, QoolrConfig, decode_image, encode_bytes};
+/// use qoolr::{Shape, QoolrConfig, decode_image, encode_bytes};
 ///
-/// let symbol = encode_bytes("love", &QoolrConfig::new().with_mask(Mask::from_icon("heart")?))?;
-/// let image = symbol.drawing().to_image()?;
+/// let code = encode_bytes("love", &QoolrConfig::new().with_shape(Shape::from_icon("heart")?))?;
+/// let image = code.drawing().to_image()?;
 /// assert_eq!(decode_image(&image.into())?.message(), b"love");
 /// # }
 /// # Ok::<(), qoolr::QoolrError>(())
 /// ```
 #[derive(Clone, PartialEq)]
-pub struct Mask {
+pub struct Shape {
     /// Closed curves within the unit square. The inside is where they wind around a point.
     curves: Arc<[Vec<Point>]>,
 }
 
-impl fmt::Debug for Mask {
+impl fmt::Debug for Shape {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Mask({} curves)", self.curves.len())
+        write!(formatter, "Shape({} curves)", self.curves.len())
     }
 }
 
-impl Mask {
+impl Shape {
     /// Takes the shape of a [Font Awesome](https://fontawesome.com/search?ic=free) icon.
     ///
-    /// Compact icons such as `heart`, `cat`, `cloud` or `github` keep the symbol small. Thin
-    /// ones need a larger symbol, because little of it is visible.
+    /// Compact icons such as `heart`, `cat`, `cloud` or `github` keep the code small. Thin
+    /// ones need a larger code, because little of it is visible.
     ///
     /// # Arguments
     ///
@@ -75,7 +75,7 @@ impl Mask {
     /// # Errors
     ///
     /// Returns [`QoolrError::UnknownIcon`] if there is no such icon, and
-    /// [`QoolrError::EmptyMask`] if it shows nothing.
+    /// [`QoolrError::EmptyShape`] if it shows nothing.
     #[cfg(feature = "icons")]
     pub fn from_icon(name: &str) -> QoolrResult<Self> {
         let config = RenderConfig::new()
@@ -88,7 +88,7 @@ impl Mask {
         Self::from_picture(&picture)
     }
 
-    /// Names of all icons for [`Mask::from_icon`], in alphabetical order.
+    /// Names of all icons for [`Shape::from_icon`], in alphabetical order.
     #[cfg(feature = "icons")]
     #[must_use]
     pub fn icon_names() -> Vec<String> {
@@ -101,13 +101,13 @@ impl Mask {
     /// Traces the silhouette in `picture`.
     ///
     /// The silhouette is what is not transparent or, in a picture without transparency, what
-    /// is darker than medium gray. It is scaled to fill the symbol.
+    /// is darker than medium gray. It is scaled to fill the code.
     ///
     /// # Errors
     ///
-    /// Returns [`QoolrError::EmptyMask`] if there is nothing to trace.
+    /// Returns [`QoolrError::EmptyShape`] if there is nothing to trace.
     pub fn from_picture(picture: &RgbaImage) -> QoolrResult<Self> {
-        Self::new(trace(&silhouette(picture))).ok_or(QoolrError::EmptyMask)
+        Self::new(trace(&silhouette(picture))).ok_or(QoolrError::EmptyShape)
     }
 
     /// Centers `curves` in the unit square, or returns `None` if they have no area.
@@ -140,7 +140,7 @@ impl Mask {
         })
     }
 
-    /// Visible share of every pixel when the mask fills `size` by `size` pixels, row-major.
+    /// Visible share of every pixel when the shape fills `size` by `size` pixels, row-major.
     pub(crate) fn coverage(&self, size: usize) -> Vec<f32> {
         let crossings = self.crossings(size);
         let mut coverage = vec![0.0; size * size];
@@ -220,7 +220,7 @@ impl Mask {
         opacity
     }
 
-    /// The outline as SVG path data for a mask of `size` by `size` units at `(left, top)`.
+    /// The outline as SVG path data for a shape of `size` by `size` units at `(left, top)`.
     pub(crate) fn write_path(&self, svg: &mut String, size: usize, (left, top): (usize, usize)) {
         for curve in self.curves.iter() {
             for (index, point) in curve.iter().enumerate() {
@@ -233,12 +233,12 @@ impl Mask {
         }
     }
 
-    /// Share of the modules that can be read in a symbol of some `size`, or `None` if too
+    /// Share of the squares that can be read in a code of some `size`, or `None` if too
     /// few anchors are visible.
     ///
-    /// Modules at the outline are too mixed with it to count.
+    /// Squares at the outline are too mixed with it to count.
     pub(crate) fn visible_share(&self, size: Size) -> Option<f32> {
-        let (side, tiles, pitch) = (size.side(), size.tiles, size.pitch.modules());
+        let (side, tiles, pitch) = (size.side(), size.tiles, size.pitch.squares());
         let coverage = self.coverage(side);
         let is_visible = |row: usize, column: usize| coverage[row * side + column] >= MIN_COVERAGE;
         let anchors = (0..=tiles)
@@ -252,41 +252,41 @@ impl Mask {
         if anchors.count() < MIN_ANCHORS {
             return None;
         }
-        let readable = (0..side * side).filter(|module| {
-            surrounding((module / side, module % side), side)
+        let readable = (0..side * side).filter(|square| {
+            surrounding((square / side, square % side), side)
                 .all(|(row, column)| is_visible(row, column))
         });
         Some(readable.count() as f32 / coverage.len() as f32)
     }
 }
 
-/// A line around the visible part of a symbol.
+/// A line around the visible part of a code.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Outline {
     pub(crate) color: Srgb,
-    /// Width in modules.
+    /// Width in squares.
     pub(crate) width: f32,
 }
 
-/// A mask that is about to be drawn.
-pub(crate) struct MaskLayer<'a> {
-    mask: &'a Mask,
-    /// Modules per side of the symbol.
+/// A shape that is about to be drawn.
+pub(crate) struct ShapeLayer<'a> {
+    shape: &'a Shape,
+    /// Squares per side of the code.
     side: usize,
-    /// Visible share of each module.
+    /// Visible share of each square.
     coverage: Vec<f32>,
-    /// Least visible share of the modules that are drawn.
+    /// Least visible share of the squares that are drawn.
     threshold: f32,
 }
 
-impl<'a> MaskLayer<'a> {
-    /// Prepares `mask` for a symbol with `side` modules per side. Modules are either cut along the
+impl<'a> ShapeLayer<'a> {
+    /// Prepares `shape` for a code with `side` squares per side. Squares are either cut along the
     /// outline or, if they are `separate`, left out unless they fit in.
-    pub(crate) fn new(mask: &'a Mask, side: usize, separate: bool) -> Self {
+    pub(crate) fn new(shape: &'a Shape, side: usize, separate: bool) -> Self {
         Self {
-            mask,
+            shape,
             side,
-            coverage: mask.coverage(side),
+            coverage: shape.coverage(side),
             threshold: if separate {
                 MIN_COVERAGE
             } else {
@@ -295,7 +295,7 @@ impl<'a> MaskLayer<'a> {
         }
     }
 
-    /// True if any of the module at `(row, column)` is drawn.
+    /// True if any of the square at `(row, column)` is drawn.
     pub(crate) fn shows(&self, row: usize, column: usize) -> bool {
         row < self.side
             && column < self.side
@@ -314,9 +314,9 @@ impl<'a> MaskLayer<'a> {
     ) -> Vec<f32> {
         let size = self.side * pixels;
         let border = (outline.width * pixels as f32).ceil() as usize;
-        let inside = self.mask.coverage(size);
+        let inside = self.shape.coverage(size);
         let line = self
-            .mask
+            .shape
             .stroke(size, border, 2.0 * outline.width * pixels as f32);
         let width = image.width() as usize;
         let mut opacity = vec![0.0; width * image.height() as usize];
@@ -345,10 +345,11 @@ impl<'a> MaskLayer<'a> {
         opacity
     }
 
-    /// Outline of the symbol as SVG path data.
+    /// Outline of the code as SVG path data.
     pub(crate) fn path(&self, margin: usize) -> String {
         let mut path = String::new();
-        self.mask.write_path(&mut path, self.side, (margin, margin));
+        self.shape
+            .write_path(&mut path, self.side, (margin, margin));
         path
     }
 }
@@ -479,22 +480,22 @@ mod tests {
 
     use super::*;
 
-    fn area(mask: &Mask) -> f32 {
-        mask.coverage(100).iter().sum::<f32>() / 10_000.0
+    fn area(shape: &Shape) -> f32 {
+        shape.coverage(100).iter().sum::<f32>() / 10_000.0
     }
 
-    fn disc() -> Mask {
+    fn disc() -> Shape {
         let point = |index: u8| {
             let (sin, cos) = (TAU * f32::from(index) / 200.0).sin_cos();
             Point::new(cos, sin)
         };
-        Mask::new(vec![(0..200).map(point).collect()]).expect("a disc has an area")
+        Shape::new(vec![(0..200).map(point).collect()]).expect("a disc has an area")
     }
 
     #[test]
     fn coverage_adds_up_to_the_area() {
         let corners = [(0.0, 1.0), (1.0, 0.0), (2.0, 1.0), (1.0, 2.0)];
-        let diamond = Mask::new(vec![corners.map(|(x, y)| Point::new(x, y)).to_vec()]);
+        let diamond = Shape::new(vec![corners.map(|(x, y)| Point::new(x, y)).to_vec()]);
         assert!((area(&diamond.expect("it has an area")) - 0.5).abs() < 1e-4);
         assert!((area(&disc()) - TAU / 8.0).abs() < 2e-4);
     }
@@ -502,9 +503,9 @@ mod tests {
     #[test]
     fn crossings_match_a_full_search() {
         const SIZE: usize = 37;
-        let mask = disc();
-        let edges = edges(&mask.curves[0]).collect::<Vec<_>>();
-        for (scan, crossings) in mask.crossings(SIZE).into_iter().enumerate() {
+        let shape = disc();
+        let edges = edges(&shape.curves[0]).collect::<Vec<_>>();
+        for (scan, crossings) in shape.crossings(SIZE).into_iter().enumerate() {
             let y = (scan as f32 + 0.5) / (SCANS * SIZE) as f32;
             let turns = edges.iter().filter_map(|(from, to)| {
                 let is_crossed = (from.y <= y) != (to.y <= y);
@@ -547,9 +548,9 @@ mod tests {
             };
             Rgba([level, level, level, 255])
         });
-        let mask = Mask::from_picture(&picture).expect("there is a silhouette");
-        assert_eq!(mask.curves.len(), 2);
-        assert!((area(&mask) - TAU / 8.0 * (1.0 - 0.16)).abs() < 0.005);
+        let shape = Shape::from_picture(&picture).expect("there is a silhouette");
+        assert_eq!(shape.curves.len(), 2);
+        assert!((area(&shape) - TAU / 8.0 * (1.0 - 0.16)).abs() < 0.005);
     }
 
     #[test]
@@ -557,17 +558,17 @@ mod tests {
         let picture = RgbaImage::from_fn(6, 6, |x, y| {
             Rgba([0, 0, 0, if (x / 3 + y / 3) % 2 == 0 { 255 } else { 0 }])
         });
-        let mask = Mask::from_picture(&picture).expect("there is a silhouette");
-        assert_eq!(mask.curves.len(), 2);
-        assert!((area(&mask) - 0.5).abs() < 0.03);
+        let shape = Shape::from_picture(&picture).expect("there is a silhouette");
+        assert_eq!(shape.curves.len(), 2);
+        assert!((area(&shape) - 0.5).abs() < 0.03);
     }
 
     #[test]
     fn strokes_follow_the_outline() {
-        let mask = disc();
+        let shape = disc();
         let (size, border, width) = (60, 5, 4.0);
         let side = size + 2 * border;
-        let stroke = mask.stroke(size, border, width);
+        let stroke = shape.stroke(size, border, width);
         let expected = TAU * 30.0 * width;
         assert!((stroke.iter().sum::<f32>() - expected).abs() < 0.03 * expected);
         assert_eq!(stroke[side / 2 * side + side / 2], 0.0);
@@ -576,9 +577,9 @@ mod tests {
 
     #[test]
     fn visible_shares_need_enough_anchors() {
-        let mask = disc();
-        assert_eq!(mask.visible_share(Size::regular(3)), None);
-        let share = mask
+        let shape = disc();
+        assert_eq!(shape.visible_share(Size::regular(3)), None);
+        let share = shape
             .visible_share(Size::regular(8))
             .expect("most anchors are visible");
         assert!((0.72..0.785).contains(&share), "{share}");
@@ -587,17 +588,17 @@ mod tests {
     #[cfg(feature = "icons")]
     #[test]
     fn icons_are_found_by_name() {
-        let heart = Mask::from_icon("heart").expect("a known icon");
-        assert_eq!(Mask::from_icon("fa-Heart"), Ok(heart.clone()));
+        let heart = Shape::from_icon("heart").expect("a known icon");
+        assert_eq!(Shape::from_icon("fa-Heart"), Ok(heart.clone()));
         assert!((0.55..0.85).contains(&area(&heart)));
-        assert!(Mask::from_icon("circle-notch").is_ok_and(|mask| area(&mask) < 0.5));
+        assert!(Shape::from_icon("circle-notch").is_ok_and(|shape| area(&shape) < 0.5));
         let name = "no such icon".to_owned();
         assert_eq!(
-            Mask::from_icon(&name),
+            Shape::from_icon(&name),
             Err(QoolrError::UnknownIcon { name })
         );
         assert!(
-            Mask::icon_names()
+            Shape::icon_names()
                 .binary_search(&"heart".to_owned())
                 .is_ok()
         );

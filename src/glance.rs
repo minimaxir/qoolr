@@ -1,36 +1,36 @@
-//! A quick first look at the colors of a symbol.
+//! A quick first look at the colors of a code.
 //!
 //! Most photos are good enough to be read without undoing their blur exactly. One sample
-//! per module is compared with its eight neighbors by a small linear filter, trained on the
-//! modules whose labels are known. This costs a small part of the time of the full
+//! per square is compared with its eight neighbors by a small linear filter, trained on the
+//! squares whose labels are known. This costs a small part of the time of the full
 //! [`equalizer`](crate::equalize), which is only needed if the error correction fails.
 
 use crate::equalize::{MIN_VARIANCE, SoftBits};
-use crate::layout::{MAX_BITS, MAX_COLORS};
+use crate::layout::{MAX_BITS, MAX_COLORS, Size};
 use crate::linear::{
     Color, Matrix, axpy, dot, factorize, invert, larger, mul_add, ridge, substitute,
 };
 
-/// A color and one, or all zero for a module that cannot be seen.
+/// A color and one, or all zero for a square that cannot be seen.
 type Sample = [f32; 4];
 
-/// The module itself and its neighbors.
+/// The square itself and its neighbors.
 const NEAR: usize = 9;
-/// Filter inputs of one module.
+/// Filter inputs of one square.
 const INPUTS: usize = NEAR * 4;
 
 /// Weights of every input for the color channels of the output, and an unused one.
 type Filter = [Sample; INPUTS];
 
-/// Log-likelihood ratios for the bits of every module of a symbol, positive for a bit that is
+/// Log-likelihood ratios for the bits of every square of a code, positive for a bit that is
 /// on.
 ///
 /// # Arguments
 ///
-/// * `side` - Modules per side.
-/// * `sample` - Color of every module, by its row-major index, with even lighting.
-/// * `known` - Label of every module, where the format fixes it.
-/// * `bits` - Bits per module.
+/// * `side` - Squares per side.
+/// * `sample` - Color of every square, by its row-major index, with even lighting.
+/// * `known` - Label of every square, where the format fixes it.
+/// * `bits` - Bits per square.
 #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 pub(crate) fn evidence(
     side: usize,
@@ -39,33 +39,43 @@ pub(crate) fn evidence(
     bits: usize,
 ) -> Vec<SoftBits> {
     let window = Window::new(side, sample);
-    let labeled = known
+    let mut labeled = known
         .iter()
         .enumerate()
-        .filter_map(|(module, label)| Some((module, usize::from((*label)?))))
-        .filter(|&(module, _)| window.sample(module)[3] > 0.0)
+        .filter_map(|(square, label)| Some((square, usize::from((*label)?))))
+        .filter(|&(square, _)| window.sample(square)[3] > 0.0)
         .collect::<Vec<_>>();
     let means = label_means(
         labeled
             .iter()
-            .map(|&(module, label)| (label, window.sample(module))),
+            .map(|&(square, label)| (label, window.sample(square))),
     );
     let filter = train(&window, &labeled, &means);
     let mut outputs = window.filtered(&filter);
+    // Anchors can be larger than other squares and so look darker or lighter.
+    let is_anchor = Size::anchor_test(side);
+    let has_pilot = labeled
+        .iter()
+        .filter(|&&(square, _)| !is_anchor(square))
+        .fold([false; MAX_COLORS], |mut has_pilot, &(_, label)| {
+            has_pilot[label] = true;
+            has_pilot
+        });
+    labeled.retain(|&(square, label)| !is_anchor(square) || !has_pilot[label]);
     let judge = Judge::new(&outputs, &labeled, bits);
-    // The number of modules per side is even.
+    // The number of squares per side is even.
     for outputs in outputs.as_chunks_mut().0 {
         judge.judge(outputs);
     }
-    for (module, evidence) in outputs.iter_mut().enumerate() {
-        if window.sample(module)[3] == 0.0 {
+    for (square, evidence) in outputs.iter_mut().enumerate() {
+        if window.sample(square)[3] == 0.0 {
             *evidence = [0.0; MAX_BITS];
         }
     }
     outputs
 }
 
-/// Samples of a square symbol with a border of zeros.
+/// Samples of a square code with a border of zeros.
 struct Window {
     side: usize,
     samples: Vec<Sample>,
@@ -88,18 +98,18 @@ impl Window {
         Self { side, samples }
     }
 
-    /// Place of the first neighbor of `module`.
-    fn corner(&self, module: usize) -> usize {
-        module / self.side * (self.side + 2) + module % self.side
+    /// Place of the first neighbor of `square`.
+    fn corner(&self, square: usize) -> usize {
+        square / self.side * (self.side + 2) + square % self.side
     }
 
-    fn sample(&self, module: usize) -> Sample {
-        self.samples[self.corner(module) + self.side + 3]
+    fn sample(&self, square: usize) -> Sample {
+        self.samples[self.corner(square) + self.side + 3]
     }
 
-    /// The samples of `module` and its neighbors.
-    fn inputs(&self, module: usize) -> [f32; INPUTS] {
-        let corner = self.corner(module);
+    /// The samples of `square` and its neighbors.
+    fn inputs(&self, square: usize) -> [f32; INPUTS] {
+        let corner = self.corner(square);
         let mut inputs = [0.0; INPUTS];
         for (row, line) in inputs.as_chunks_mut::<12>().0.iter_mut().enumerate() {
             let near = &self.samples[corner + row * (self.side + 2)..][..3];
@@ -108,7 +118,7 @@ impl Window {
         inputs
     }
 
-    /// Applies `filter` to every module.
+    /// Applies `filter` to every square.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
     fn filtered(&self, filter: &Filter) -> Vec<Sample> {
         let stride = self.side + 2;
@@ -141,13 +151,13 @@ fn label_means(labeled: impl Iterator<Item = (usize, Sample)>) -> [Color; MAX_CO
     sums.map(|[r, g, b, count]| [r, g, b].map(|value| value / count.max(1.0)))
 }
 
-/// Ridge regression from the samples around each labeled module to the mean of its label.
+/// Ridge regression from the samples around each labeled square to the mean of its label.
 #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 fn train(window: &Window, labeled: &[(usize, usize)], means: &[Color; MAX_COLORS]) -> Filter {
     let mut covariance = [[0.0_f32; INPUTS]; INPUTS];
     let mut correlation = [[0.0; INPUTS]; 3];
-    for &(module, label) in labeled {
-        let inputs = window.inputs(module);
+    for &(square, label) in labeled {
+        let inputs = window.inputs(square);
         for (line, factor) in covariance.iter_mut().zip(inputs) {
             add(line, factor, &inputs);
         }
@@ -188,15 +198,15 @@ struct Judge {
 
 impl Judge {
     fn new(outputs: &[Sample], labeled: &[(usize, usize)], bits: usize) -> Self {
-        let colors = labeled.iter().map(|&(module, label)| {
-            let [r, g, b, _] = outputs[module];
+        let colors = labeled.iter().map(|&(square, label)| {
+            let [r, g, b, _] = outputs[square];
             (label, [r, g, b, 1.0])
         });
         let centers = label_means(colors);
         let mut covariance: Matrix = [[0.0; 3]; 3];
-        for &(module, label) in labeled {
+        for &(square, label) in labeled {
             let offset: Color =
-                std::array::from_fn(|channel| outputs[module][channel] - centers[label][channel]);
+                std::array::from_fn(|channel| outputs[square][channel] - centers[label][channel]);
             for (line, value) in covariance.iter_mut().zip(offset) {
                 axpy(line, value / labeled.len() as f32, &offset);
             }
@@ -216,12 +226,12 @@ impl Judge {
         Self { bits, scores }
     }
 
-    /// Replaces the filtered colors of four modules by the log-likelihood ratio of each bit,
+    /// Replaces the filtered colors of four squares by the log-likelihood ratio of each bit,
     /// from the best label with and without it.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
-    fn judge(&self, modules: &mut [Sample; 4]) {
+    fn judge(&self, squares: &mut [Sample; 4]) {
         let [red, green, blue] =
-            [0, 1, 2].map(|channel| -> [f32; 4] { std::array::from_fn(|n| modules[n][channel]) });
+            [0, 1, 2].map(|channel| -> [f32; 4] { std::array::from_fn(|n| squares[n][channel]) });
         let mut logs = [[0.0_f32; 4]; MAX_COLORS];
         for (label, logs) in logs[..1 << self.bits].iter_mut().enumerate() {
             let [r, g, b, offset] = [0, 1, 2, 3].map(|line| self.scores[line][label]);
@@ -229,7 +239,7 @@ impl Judge {
                 *log = mul_add(r, red[n], mul_add(g, green[n], mul_add(b, blue[n], offset)));
             }
         }
-        *modules = [[0.0; MAX_BITS]; 4];
+        *squares = [[0.0; MAX_BITS]; 4];
         for plane in 0..self.bits {
             let half = 1 << (self.bits - 1 - plane);
             let (off, on) = logs[..2 * half].split_at_mut(half);
@@ -242,8 +252,8 @@ impl Judge {
                     off[n] = larger(off[n], on[n]);
                 }
             }
-            for (n, module) in modules.iter_mut().enumerate() {
-                module[plane] = best[1][n] - best[0][n];
+            for (n, square) in squares.iter_mut().enumerate() {
+                square[plane] = best[1][n] - best[0][n];
             }
         }
     }
@@ -255,7 +265,7 @@ mod tests {
     use crate::hash::mix;
     use crate::layout::{Format, Layout, Size};
 
-    /// Share of misread bits in the data modules of a symbol whose modules spill the share
+    /// Share of misread bits in the data squares of a code whose squares spill the share
     /// `blur` of their light into each neighbor.
     fn misread(bits: usize, blur: f32) -> f32 {
         let format = Format {
@@ -267,15 +277,15 @@ mod tests {
         let side = layout.side();
         let known = layout.reference_labels(format);
         let labels = (0..side * side)
-            .map(|module| known[module].unwrap_or(mix(&[module as u64]) as u8 % (1 << bits)))
+            .map(|square| known[square].unwrap_or(mix(&[square as u64]) as u8 % (1 << bits)))
             .collect::<Vec<_>>();
         let color = |row: usize, column: usize| {
             let label = labels[row.min(side - 1) * side + column.min(side - 1)];
             [0, 1, 2].map(|channel| f32::from(label >> channel & 1) - 0.4)
         };
         let mut samples = (0..side * side)
-            .map(|module| {
-                let (row, column) = (module / side, module % side);
+            .map(|square| {
+                let (row, column) = (square / side, square % side);
                 let near = [
                     color(row.saturating_sub(1), column),
                     color(row + 1, column),
@@ -290,20 +300,20 @@ mod tests {
             })
             .collect::<Vec<_>>();
         samples[side + 7] = [0.0; 4];
-        let evidence = evidence(side, |module| samples[module], &known, bits);
+        let evidence = evidence(side, |square| samples[square], &known, bits);
         assert_eq!(evidence[side + 7], [0.0; MAX_BITS]);
         let mut wrong = 0;
-        for &module in layout.data_modules() {
-            for (plane, value) in evidence[module as usize][..bits].iter().enumerate() {
-                let is_on = labels[module as usize] >> (bits - 1 - plane) & 1 == 1;
+        for &square in layout.data_squares() {
+            for (plane, value) in evidence[square as usize][..bits].iter().enumerate() {
+                let is_on = labels[square as usize] >> (bits - 1 - plane) & 1 == 1;
                 wrong += usize::from((*value > 0.0) != is_on);
             }
         }
-        wrong as f32 / (layout.data_modules().len() * bits) as f32
+        wrong as f32 / (layout.data_squares().len() * bits) as f32
     }
 
     #[test]
-    fn blurred_modules_are_told_apart() {
+    fn blurred_squares_are_told_apart() {
         for bits in 1..=3 {
             assert!(misread(bits, 0.0) < 0.001, "{bits} bits");
             assert!(misread(bits, 0.12) < 0.01, "{bits} bits");

@@ -8,7 +8,8 @@ import {
   SIDES,
   duration,
   latestOnly,
-  mosaicProtection,
+  linked,
+  pictureErrorCorrection,
   room,
   seeds,
   size,
@@ -46,8 +47,8 @@ class FakeWorker extends EventTarget {
 
 function engineWithWorkers() {
   const workers = [];
-  const engine = new Engine(() => {
-    workers.push(new FakeWorker());
+  const engine = new Engine((isRetry) => {
+    workers.push(Object.assign(new FakeWorker(), { isRetry }));
     return workers.at(-1);
   });
   return { engine, workers };
@@ -82,7 +83,7 @@ test("stopping ends all calls, and an idle worker is kept", async () => {
   engine.stop();
   const calls = [engine.run("trial", 1), engine.run("trial", 2)];
   engine.stop();
-  for (const call of calls) await assert.rejects(call, /stopped/);
+  for (const call of calls) await assert.rejects(call, { isStopped: true });
   assert.ok(workers[0].isTerminated);
 
   const next = engine.run("trial", 3);
@@ -96,7 +97,22 @@ test("a module that does not load is reported", async () => {
   const { engine, workers } = engineWithWorkers();
   const call = engine.run("encode", 1);
   workers[0].answer({ failed: "no network" });
-  await assert.rejects(call, /could not load completely: no network/);
+  await assert.rejects(call, { message: /Check the connection/, canRetry: true });
+  engine.run("encode", 2);
+  assert.deepEqual(workers.map(({ isRetry }) => isRetry), [false, true]);
+});
+
+test("an engine is loading until its worker says otherwise", async () => {
+  const { engine, workers } = engineWithWorkers();
+  assert.ok(!engine.isLoading);
+  const call = engine.run("encode", 1);
+  assert.ok(engine.isLoading);
+  workers[0].answer({ isReady: true });
+  assert.ok(!engine.isLoading);
+  engine.stop();
+  await assert.rejects(call, /stopped/);
+  engine.run("encode", 2);
+  assert.ok(engine.isLoading);
 });
 
 test("only the latest of the waiting changes is drawn", async () => {
@@ -109,6 +125,52 @@ test("only the latest of the waiting changes is drawn", async () => {
   assert.deepEqual(drawn, ["a", "abcd"]);
   await refresh("abcde");
   assert.deepEqual(drawn, ["a", "abcd", "abcde"]);
+});
+
+test("addresses in a text become links without the punctuation around them", () => {
+  const links = (text) => linked(text).filter(({ url }) => url).map(({ text }) => text);
+  assert.deepEqual(links("See https://a.org/x_(y), or (http://b.org/z?q=1)."), [
+    "https://a.org/x_(y)",
+    "http://b.org/z?q=1",
+  ]);
+  assert.deepEqual(links("(https://a.org/x_(y)). www.a.org/z, awww.b.org"), [
+    "https://a.org/x_(y)",
+    "www.a.org/z",
+  ]);
+  assert.deepEqual(links("mailto:me@a.org tel:+1555"), ["mailto:me@a.org", "tel:+1555"]);
+  assert.deepEqual(links("javascript:alert(1) data:text/html,x https://"), []);
+  for (const text of ["", "no link", "https://a.org", "a https://a.org\nb\u00e9 https://b.org. c"]) {
+    assert.equal(linked(text).map(({ text }) => text).join(""), text);
+  }
+  assert.deepEqual(links("https://a.com\u3092\u3054\u89a7\u3002 https://a.org/\u65e5\u672c\u3002 https://www.a\u65e5\u672c.com"), [
+    "https://a.com",
+    "https://a.org/\u65e5\u672c",
+    "https://www.a\u65e5\u672c.com",
+  ]);
+  assert.deepEqual(links("\u8a73\u7d30\u306fhttps://a.com/menu\u3092\u3054\u89a7 https://a.com\u3068https://b.org\u3092\u3069\u3046\u305e https://a.org/?u=https://b.org"), [
+    "https://a.com/menu",
+    "https://a.com",
+    "https://b.org",
+    "https://a.org/?u=https://b.org",
+  ]);
+  const names = ["https://ja.a.org/wiki/JR\u6771\u65e5\u672c", "https://a.com/2027\u5e74", "https://ko.a.org/K\ud31d"];
+  assert.deepEqual(links(names.join(" ")), names);
+  // The part before the @ is a user name, and the page that opens is on b.org.
+  assert.equal(linked("https://a.org@b.org/")[0].url.hostname, "b.org");
+});
+
+test("addresses that look like another site are marked", () => {
+  const isPlain = (text) => linked(text).find(({ url }) => url).isPlain;
+  for (const text of ["https://A.org/b", "www.a.org", "tel:+1555", "mailto:me@a.org", "http://a.org:80"]) {
+    assert.ok(isPlain(text), text);
+  }
+  for (const text of ["https://a.org@b.org/", "https://\u0430pple.com/id", "https://a.org%40b.org@c.org", "https://a.org@a.org.b.org/", "https://a.co@a.com"]) {
+    assert.ok(!isPlain(text), text);
+  }
+  // Turned around, this would read as a link to google.com.
+  const [{ text }, { url }] = linked("See \u202ehttps://evil.example/moc.elgoog");
+  assert.deepEqual([text, url.hostname], ["See \u202e", "evil.example"]);
+  assert.equal(linked("https://a.org\u202e/b")[0].text, "https://a.org");
 });
 
 test("durations and sizes are short", () => {
@@ -134,7 +196,7 @@ test("the page takes two vivid colors with different hues", () => {
   assert.deepEqual(seeds(["#ffff00", "#c81e1e"]), ["#c81e1e", "#ffff00"]);
 });
 
-test("the menus offer only colors that can be read back and outlines that exist", async () => {
+test("the menus offer only colors that can be read back and shapes that exist", async () => {
   const here = (path) => new URL(path, import.meta.url);
   const page = await readFile(here("index.html"), "utf8");
   const values = (id) => {
@@ -165,9 +227,9 @@ test("the menus offer only colors that can be read back and outlines that exist"
       assert.deepEqual(ofOption ?? ofMenu ?? [2, 4, 8, 16], readable, name);
     }
   }
-  const outlines = values("outline").filter((name) => name && name !== "custom");
-  const files = (await readdir(here("outlines"))).map((file) => file.replace(".webp", ""));
-  assert.deepEqual(outlines.sort(), files.sort());
+  const shapes = values("shape").filter((name) => name && name !== "custom");
+  const files = (await readdir(here("shapes"))).map((file) => file.replace(".webp", ""));
+  assert.deepEqual(shapes.sort(), files.sort());
 });
 
 test("codes of every size in the menu can be read, and the smallest is the default", async () => {
@@ -186,19 +248,19 @@ test("codes of every size in the menu can be read, and the smallest is the defau
   }
 });
 
-test("pictures built from the tiles can be read at every protection", async () => {
-  assert.equal(mosaicProtection("medium", 4), "medium");
-  assert.equal(mosaicProtection("extreme", 2), "extreme");
+test("pictures that the squares form can be read at every error correction", async () => {
+  assert.equal(pictureErrorCorrection("medium", 4), "medium");
+  assert.equal(pictureErrorCorrection("extreme", 2), "extreme");
   const here = (path) => new URL(path, import.meta.url);
   initSync({ module: await readFile(here("pkg/qoolr_web_bg.wasm")) });
-  const picture = await readFile(here("outlines/cat.webp"));
+  const picture = await readFile(here("shapes/cat.webp"));
   const text = "Meet at the clock, 7 pm.";
   for (const level of ["low", "medium", "high", "extreme"]) {
     for (const colors of [2, 4, 8, 16]) {
       const encoder = new Encoder();
       encoder.setPalette(`retro${colors}`);
-      encoder.setPicture(picture, "mosaic");
-      encoder.setProtection(mosaicProtection(level, colors));
+      encoder.setPicture(picture);
+      encoder.setErrorCorrection(pictureErrorCorrection(level, colors));
       encoder.encode(utf8.encode(text));
       encoder.draw();
       assert.deepEqual(texts(encoder.png()), [text], `${level} ${colors}`);

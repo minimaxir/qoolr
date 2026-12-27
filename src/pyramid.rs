@@ -7,7 +7,7 @@ use image::{DynamicImage, RgbImage};
 
 use crate::detect::{GRAIN, Gray};
 
-/// Copies narrower than this show even the smallest symbol with modules too small to find.
+/// Copies narrower than this show even the smallest code with squares too small to find.
 const MIN_SIDE: u32 = 40;
 
 /// The photo at full, half, quarter, ... resolution.
@@ -72,7 +72,7 @@ pub(crate) fn doubled(gray: &Gray) -> Gray {
     })
 }
 
-/// Slightly blurred copy, in which the gaps between separately drawn modules close.
+/// Slightly blurred copy, in which the gaps between separately drawn squares close.
 #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 pub(crate) fn smoothed(gray: &Gray) -> Gray {
     Gray::new((gray.width, gray.height), |y, line| {

@@ -2,8 +2,8 @@
 
 /// Mixes a short key into 64 well-distributed bits (SplitMix64 finalizer).
 ///
-/// The symbol layout and code graph are derived from this function, so changing it
-/// changes the format.
+/// The layout of codes and the graph of their error correction are derived from this function, so
+/// changing it changes the format.
 pub(crate) fn mix(key: &[u64]) -> u64 {
     key.iter().fold(0, |state, &word| {
         let mut value = (state ^ word).wrapping_add(0x9e37_79b9_7f4a_7c15);

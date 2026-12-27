@@ -1,6 +1,28 @@
 /* Blades (a Pico fork that keeps the --pico-* variables) in a cascade layer: every rule below
    wins without specificity or !important. */
-@import url("https://cdn.jsdelivr.net/npm/@anyblades/blades@3/css/blades.min.css") layer(blades);
+@import url("vendor/blades.min.css") layer(blades);
+
+/* The width axis of Mona Sans lets a letter of the name fill its square tile. */
+@font-face {
+  font-family: "Mona Sans";
+  font-weight: 400 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  src: url("vendor/mona-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Mona Sans";
+  font-weight: 400 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  src: url("vendor/mona-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 /* ========================================
    Tokens
@@ -19,18 +41,11 @@
   initial-value: #c65b4c;
 }
 
-@property --grout {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #fdf6e3;
-}
-
 :root {
   color-scheme: light dark;
   transition:
     --encode-seed 0.4s,
-    --decode-seed 0.4s,
-    --grout 0.4s;
+    --decode-seed 0.4s;
 
   /* The page is a wall of large plain slabs. Only its joints and the code are mosaic. */
   --joint: 4px;
@@ -135,6 +150,18 @@ body {
   white-space: nowrap;
 }
 
+/* Covers its button, so that the browser scrolls to all of it when it gets the focus. */
+.button > .visually-hidden,
+.drop > .visually-hidden {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  clip-path: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .skip-link {
   position: absolute;
   top: -100px;
@@ -193,7 +220,6 @@ h3 {
 .name span,
 button,
 .button,
-::file-selector-button,
 .strip i {
   --gloss: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -2px 0 rgb(0 0 0 / 0.16);
 }
@@ -283,6 +309,20 @@ button,
   font-weight: 500;
 }
 
+.error:empty {
+  display: none;
+}
+
+#text-problem,
+#shape-problem {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+#stage #retry {
+  margin-top: 0.75rem;
+}
+
 /* ========================================
    Controls
    ======================================== */
@@ -298,8 +338,8 @@ legend {
 }
 
 button,
-.button,
-::file-selector-button {
+.button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -317,7 +357,7 @@ button,
   transition: translate 0.08s;
 }
 
-:is(button, .button, ::file-selector-button):hover:not(:disabled) {
+:is(button, .button):hover:not(:disabled) {
   background: var(--glaze-hover);
 }
 
@@ -416,22 +456,6 @@ textarea.is-target {
   outline: 3px solid var(--glaze-text);
 }
 
-input[type="file"]:not(.visually-hidden) {
-  width: 100%;
-  height: auto;
-  margin: 0.5rem 0 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--quiet);
-  font-size: 0.875rem;
-}
-
-::file-selector-button {
-  margin: 0 0.625rem 0 0;
-}
-
 /* Radio buttons as one course of tiles. */
 .choices {
   display: grid;
@@ -445,6 +469,11 @@ input[type="file"]:not(.visually-hidden) {
 
 .choices legend {
   margin-bottom: 0.375rem;
+}
+
+/* Its first and last names are the longest. */
+#square-style {
+  grid-template-columns: 5fr 4fr 4fr 4fr 5.5fr;
 }
 
 .choices > label {
@@ -489,6 +518,8 @@ input[type="file"]:not(.visually-hidden) {
 .choices :checked + span,
 .choices label:hover :checked + span {
   background: var(--glaze);
+  /* Some glazes are about as dark as the buttons beside them. */
+  box-shadow: inset 0 0 0 2px var(--glaze-text);
   color: #fff;
   font-weight: 600;
 }
@@ -578,6 +609,10 @@ button[data-tooltip]:disabled {
   @starting-style {
     opacity: 0;
   }
+}
+
+[data-tooltips="off"] [data-tooltip]::before {
+  display: none !important;
 }
 
 /* A tap would leave them open over the controls. */
@@ -685,13 +720,13 @@ select:hover {
     outline-offset: -2px;
   }
 
-  #outline:open::picker(select) {
+  #shape:open::picker(select) {
     display: grid;
     grid-template-columns: repeat(4, 5rem);
     gap: 3px;
   }
 
-  #outline option {
+  #shape option {
     flex-direction: column;
     justify-content: center;
     gap: 0.375rem;
@@ -702,15 +737,15 @@ select:hover {
     text-align: center;
   }
 
-  #outline option:not(:hover, :checked) {
+  #shape option:not(:hover, :checked) {
     background: var(--recess);
   }
 
-  #outline option:last-child {
+  #shape option:last-child {
     grid-column: span 3;
   }
 
-  #outline option .silhouette {
+  #shape option .silhouette {
     width: 2.25rem;
     height: 2.25rem;
   }
@@ -765,6 +800,10 @@ select:hover {
 .strip {
   display: flex;
   gap: 2px;
+}
+
+.strip:empty {
+  display: none;
 }
 
 .swatches {
@@ -826,7 +865,7 @@ select:hover {
 }
 
 .chip.transparent,
-#stage {
+#stage canvas {
   --check: light-dark(#d4d9da, #3a4144);
   background: repeating-conic-gradient(var(--check) 0 25%, var(--slab) 0 50%) 0 0 / 0.75rem 0.75rem;
 }
@@ -844,6 +883,17 @@ select:hover {
 
 .level .on {
   background: currentColor;
+}
+
+.chooser .button {
+  width: 100%;
+  margin: 0.375rem 0 0;
+}
+
+.file-name {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .custom-colors {
@@ -871,7 +921,8 @@ input[type="color"] {
   appearance: none;
 }
 
-#grout-color {
+#background-color,
+#outline-color {
   margin-top: 0.375rem;
 }
 
@@ -968,6 +1019,13 @@ input[type="range"]::-moz-range-thumb {
   gap: 0.875rem 0.75rem;
 }
 
+/* Two menus side by side would cut off their labels. */
+@media (width < 24rem) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .fields:last-child {
   flex: 1;
   align-content: start;
@@ -1007,7 +1065,7 @@ input[type="range"]::-moz-range-thumb {
   gap: var(--joint);
 }
 
-/* The code lies in a wall of its own grout. */
+/* The image lies on the slab with all of its margin, exactly as it is saved. */
 #stage {
   position: relative;
   display: grid;
@@ -1015,18 +1073,9 @@ input[type="range"]::-moz-range-thumb {
   place-items: center;
   padding: 1rem;
   border-radius: var(--radius);
+  background: var(--recess);
   container-type: size;
   white-space: normal;
-}
-
-#stage:has(canvas:not([hidden])) {
-  background-image:
-    linear-gradient(var(--grout), var(--grout)),
-    repeating-conic-gradient(var(--check) 0 25%, var(--slab) 0 50%);
-}
-
-#stage:not(:has(canvas:not([hidden]))) {
-  background: var(--recess);
 }
 
 #stage canvas {
@@ -1068,6 +1117,36 @@ input[type="range"]::-moz-range-thumb {
 #stage.is-slow canvas {
   opacity: 0.35;
   transition: opacity 0.15s;
+}
+
+#enlarge {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  background: var(--slab);
+}
+
+.poster {
+  display: none;
+  background: #fff;
+}
+
+.poster[open] {
+  display: grid;
+  place-items: center;
+}
+
+.poster img {
+  width: min(100vw, 100svh);
+  height: min(100vw, 100svh);
+  image-rendering: pixelated;
+}
+
+.poster form {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  margin: 0;
 }
 
 /* What was made, and the ways to take it along, as one course of the wall. */
@@ -1112,6 +1191,7 @@ figcaption .stats {
 }
 
 .downloads svg,
+#enlarge svg,
 #use-camera svg {
   width: 1.375rem;
   height: 1.375rem;
@@ -1147,8 +1227,14 @@ figcaption .stats {
   --bed: color-mix(in oklab, var(--glaze) 55%, var(--raised));
 }
 
+/* Blades takes them for a floating label. */
 .drop > span {
   opacity: 1;
+}
+
+.drop > :is(.photo, .hint) {
+  padding: 0;
+  transition: none;
 }
 
 .drop > .button {
@@ -1200,7 +1286,7 @@ figcaption .stats {
 .scanner video {
   display: block;
   width: 100%;
-  max-height: 24rem;
+  max-height: min(24rem, 100svh - 8rem);
   border-radius: var(--radius);
   background: var(--recess);
   object-fit: contain;
@@ -1217,13 +1303,14 @@ figcaption .stats {
   text-align: center;
 }
 
+/* As large as the image, so that the outlines of the codes lie where they should. JavaScript sets
+   the width of the image and its ratio to the height. */
 .photo {
   position: relative;
   inset: auto;
   display: grid;
-  width: fit-content;
+  width: min(100%, 24rem * var(--ratio, 1), var(--width, 100%));
   height: fit-content;
-  max-width: 100%;
 }
 
 .photo > * {
@@ -1232,8 +1319,7 @@ figcaption .stats {
 
 .photo img {
   display: block;
-  max-width: 100%;
-  max-height: 24rem;
+  width: 100%;
 }
 
 .photo svg {
@@ -1249,11 +1335,11 @@ figcaption .stats {
   vector-effect: non-scaling-stroke;
 }
 
-.photo :is(.read, .unread) {
+.photo :is(.read, .unreadable) {
   --mark: var(--glaze);
 }
 
-.photo .unread {
+.photo .unreadable {
   --mark: #b3261e;
   stroke-dasharray: 8 6;
 }
@@ -1299,6 +1385,46 @@ figcaption .stats {
   font: 700 1rem / 1.4 var(--font);
 }
 
+/* Room for its longest text, which would otherwise push the button below it off the screen. */
+#scan-hint {
+  min-height: 3em;
+}
+
+/* Characters around a link that change the direction of the text must not turn it around. */
+.text a {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.text a:not(.button) {
+  color: var(--glaze-text);
+}
+
+/* It comes first, because a long address could push it out of sight. */
+.text a[data-site]::before {
+  content: "(opens " attr(data-site) ") ";
+  font-weight: 700;
+}
+
+/* The end of a long host says whose site it is, so nothing may be cut off. */
+.row > a.button {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.text .button {
+  background: var(--glaze);
+  color: #fff;
+  text-decoration: none;
+}
+
+.text .button:hover {
+  background: var(--glaze-hover);
+}
+
 .text pre {
   max-height: 24rem;
   margin: 0 0 0.5rem;
@@ -1310,6 +1436,7 @@ figcaption .stats {
   color: var(--text);
   font: 400 1rem / 1.4 var(--font);
   overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
   white-space: pre-wrap;
 }
 
@@ -1433,8 +1560,6 @@ figcaption .stats {
 }
 
 .trial .photo img {
-  width: 100%;
-  max-height: none;
   border-radius: var(--radius);
 }
 
@@ -1555,7 +1680,7 @@ footer {
     font-size: 0.875rem;
   }
 
-  #shape span {
+  #square-style span {
     font-size: 0.8125rem;
   }
 
@@ -1607,15 +1732,24 @@ footer {
 
   figcaption {
     grid-area: caption;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   figcaption .stats {
+    min-height: 0;
     font-size: 0.8125rem;
   }
 
+  .downloads {
+    flex-wrap: wrap;
+  }
+
   .downloads button {
-    width: 3.25rem;
-    font-size: 0.8125rem;
+    flex: 1;
+    flex-direction: row;
+    gap: 0.375rem;
+    width: auto;
+    min-height: 2.75rem;
   }
 
   .settings summary {
@@ -1624,14 +1758,6 @@ footer {
     padding-block: 0.75rem;
   }
 
-  /* The code stays in view while its settings change. */
-  .encode:has(.settings[open]) #stage {
-    position: sticky;
-    top: var(--joint);
-    z-index: 1;
-    align-self: start;
-    aspect-ratio: 1;
-  }
 
   .drop {
     aspect-ratio: 5;
@@ -1654,6 +1780,84 @@ footer {
   .sources button {
     padding-inline: 0.5rem;
     font-size: 0.875rem;
+  }
+}
+
+/* The code stays in view while its settings change, if that leaves room for them. */
+@media (width < 48rem) and (height >= 36rem) {
+  .encode:has(.settings[open]) #stage {
+    position: sticky;
+    top: var(--joint);
+    z-index: 1;
+    align-self: start;
+    aspect-ratio: 1;
+  }
+
+  /* Settings that get the focus stop below it. */
+  :root:has(.settings[open]) {
+    scroll-padding-top: calc(50vw + 1rem);
+  }
+}
+
+/* High contrast takes away all backgrounds, so borders and system colors do their work. */
+@media (forced-colors: active) {
+  button,
+  .button,
+  .choices span,
+  .slab,
+  .drop,
+  .photo .number,
+  .chip,
+  #stage {
+    border: 1px solid ButtonBorder;
+  }
+
+  select > button {
+    border: 0;
+  }
+
+  .choices :disabled + span {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  .choices :checked + span,
+  .choices label:hover :checked + span,
+  option:checked {
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: none;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .name span,
+  .strip i,
+  .swatches i,
+  .chip,
+  input[type="color"],
+  .photo polygon,
+  .photo .number {
+    forced-color-adjust: none;
+  }
+
+  #room-bar,
+  .silhouette,
+  .level .on {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  #room-bar {
+    background:
+      linear-gradient(CanvasText 0 0) 0 / calc(var(--share) * 100%) no-repeat,
+      GrayText;
+  }
+
+  input[type="range"] {
+    --course: CanvasText;
+    --glaze: Highlight;
+    forced-color-adjust: none;
   }
 }
 

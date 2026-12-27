@@ -17,7 +17,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dynamic = ["version"]
-# Icons that shape symbols.
+# Icons that codes can take the shape of.
 dependencies = ["icon-to-image>=0.3.0,<0.4"]
 
 [project.scripts]

@@ -1,27 +1,30 @@
-//! Symbols, and how they are drawn.
+//! Codes, and how they are drawn.
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use image::RgbaImage;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use super::convert::{Color, ImageSource, with_path};
+use super::convert::{Color, ImageSource, Named, with_path, within};
 use super::encode::Palette;
-use crate::{Drawing, LogoPosition, ModuleShape};
+use crate::render::MAX_OUTLINE_SQUARES;
+use crate::{Drawing, LogoPosition, SquareStyle};
 
-/// A picture to put on top of a symbol. The error correction fills in what it hides.
+/// A picture to put on top of a code. The error correction fills in what it hides.
 ///
 /// Args:
 ///     image: The picture. Its transparent parts hide nothing.
 ///     position: "center", "top-left", "top-right", "bottom-left" or "bottom-right".
-///     share: Share of the modules that the logo may replace, from 0 to 1. By default it depends
-///         on the redundancy.
-#[pyclass(frozen, module = "qoolr")]
+///     share: Share of the squares that the logo may replace, from 0 to 1. By default it depends
+///         on the error correction.
+#[pyclass(frozen, eq, from_py_object, module = "qoolr")]
+#[derive(Clone, PartialEq)]
 pub(super) struct Logo {
-    picture: RgbaImage,
+    picture: Arc<RgbaImage>,
     position: LogoPosition,
     share: Option<f32>,
 }
@@ -39,62 +42,87 @@ impl Logo {
         position: LogoPosition,
         share: Option<f32>,
     ) -> PyResult<Self> {
+        let share = share.map(|share| within("share", share, 1.0)).transpose()?;
         Ok(Self {
-            picture: py.detach(|| image.open())?.into_rgba8(),
+            picture: Arc::new(py.detach(|| image.open())?.into_rgba8()),
             position,
             share,
         })
     }
+
+    fn __repr__(&self) -> String {
+        let (width, height) = self.picture.dimensions();
+        let share = self
+            .share
+            .map_or_else(String::new, |share| format!(", share={share}"));
+        let position = self.position.name();
+        format!("<Logo of {width}x{height} pixels, position='{position}'{share}>")
+    }
 }
 
-/// A picture that shines through the whole symbol without hiding any module.
+/// A picture that shines through the whole code without hiding any square.
 ///
 /// Args:
 ///     image: The picture. It is cut to the proportions of the drawing.
 ///     opacity: From 0 (invisible) to 1. Up to 0.25 is harmless in ordinary photos.
-#[pyclass(frozen, module = "qoolr")]
-pub(super) struct Backdrop {
-    picture: RgbaImage,
+#[pyclass(frozen, eq, from_py_object, module = "qoolr")]
+#[derive(Clone, PartialEq)]
+pub(super) struct Watermark {
+    picture: Arc<RgbaImage>,
     opacity: f32,
 }
 
 #[pymethods]
-impl Backdrop {
+impl Watermark {
     #[new]
     #[pyo3(signature = (image, *, opacity = 0.25))]
     fn new(py: Python<'_>, image: ImageSource, opacity: f32) -> PyResult<Self> {
         Ok(Self {
-            picture: py.detach(|| image.open())?.into_rgba8(),
-            opacity,
+            opacity: within("opacity", opacity, 1.0)?,
+            picture: Arc::new(py.detach(|| image.open())?.into_rgba8()),
         })
+    }
+
+    fn __repr__(&self) -> String {
+        let (width, height) = self.picture.dimensions();
+        format!(
+            "<Watermark of {width}x{height} pixels, opacity={}>",
+            self.opacity
+        )
     }
 }
 
 /// Settings for drawing. Colors are text such as "#14183c" or tuples of red, green and blue.
 ///
 /// Args:
-///     shape: Outline of the modules: "square", "fluid", "dots", "tiles" or "diamonds".
-///     module_pixels: Size of one module in pixels, by default 32, or fewer if the image
+///     square_style: How each square is drawn: "solid", "fluid", "dots", "rounded" or "diamonds".
+///     square_pixels: Size of one square in pixels, by default 32, or fewer if the image
 ///         would be wider than 4096 pixels.
-///     max_pixels: Largest side of the image in pixels, instead of `module_pixels`.
-///     margin_modules: Border in modules, by default 1. The decoder does not need one.
-///     margin_color: Color behind the modules, by default the lightest of the palette.
-///     outline_color: Color of the line around a masked symbol, by default the darkest.
-///     outline_width: Width of that line in modules, by default 1 and at most 8.
-///     logo: Picture on top of the symbol.
-///     backdrop: Picture that shines through the symbol.
-#[pyclass(frozen, module = "qoolr")]
-#[derive(Default)]
+///     max_pixels: Largest side of the image in pixels, instead of `square_pixels`.
+///     margin: Border in squares, by default 1. Without one, codes with 16 colors or
+///         few pixels per square can become unreadable.
+///     background: Color behind the squares, by default the lightest of the palette.
+///     outline_color: Color of a line around a shaped code, by default the darkest or lightest
+///         of the palette, whichever is less like the background.
+///     outline_width: Width of that line in squares, at most 8. By default 1 if `outline_color` is
+///         given, or else 0, which leaves it out.
+///     logo: Picture on top of the code.
+///     watermark: Picture that shines through the code.
+///
+/// Raises:
+///     ValueError: A number is out of range, or both `square_pixels` and `max_pixels` are given.
+#[pyclass(frozen, eq, module = "qoolr")]
+#[derive(Default, PartialEq)]
 pub(super) struct Style {
-    shape: ModuleShape,
-    module_pixels: Option<u32>,
+    square_style: SquareStyle,
+    square_pixels: Option<u32>,
     max_pixels: Option<u32>,
-    margin_modules: Option<u32>,
-    margin_color: Option<[u8; 3]>,
+    margin: Option<u32>,
+    background: Option<[u8; 3]>,
     outline_color: Option<[u8; 3]>,
     outline_width: Option<f32>,
-    logo: Option<Py<Logo>>,
-    backdrop: Option<Py<Backdrop>>,
+    logo: Option<Logo>,
+    watermark: Option<Watermark>,
 }
 
 #[pymethods]
@@ -103,68 +131,101 @@ impl Style {
     #[pyo3(
         signature = (
             *,
-            shape = ModuleShape::Square,
-            module_pixels = None,
+            square_style = SquareStyle::Solid,
+            square_pixels = None,
             max_pixels = None,
-            margin_modules = None,
-            margin_color = None,
+            margin = None,
+            background = None,
             outline_color = None,
             outline_width = None,
             logo = None,
-            backdrop = None,
+            watermark = None,
         ),
-        text_signature = "(*, shape='square', module_pixels=None, max_pixels=None, \
-                          margin_modules=None, margin_color=None, outline_color=None, \
-                          outline_width=None, logo=None, backdrop=None)"
+        text_signature = "(*, square_style='solid', square_pixels=None, max_pixels=None, \
+                          margin=None, background=None, outline_color=None, \
+                          outline_width=None, logo=None, watermark=None)"
     )]
     #[expect(
         clippy::too_many_arguments,
         reason = "Python passes the fields of this struct by keyword"
     )]
     fn new(
-        shape: ModuleShape,
-        module_pixels: Option<u32>,
+        square_style: SquareStyle,
+        square_pixels: Option<u32>,
         max_pixels: Option<u32>,
-        margin_modules: Option<u32>,
-        margin_color: Option<Color>,
+        margin: Option<u32>,
+        background: Option<Color>,
         outline_color: Option<Color>,
         outline_width: Option<f32>,
-        logo: Option<Py<Logo>>,
-        backdrop: Option<Py<Backdrop>>,
+        logo: Option<Logo>,
+        watermark: Option<Watermark>,
     ) -> PyResult<Self> {
-        if module_pixels.is_some() && max_pixels.is_some() {
+        if square_pixels.is_some() && max_pixels.is_some() {
             return Err(PyValueError::new_err(
-                "module_pixels and max_pixels exclude each other",
+                "square_pixels and max_pixels exclude each other",
             ));
         }
+        if square_pixels == Some(0) {
+            return Err(PyValueError::new_err("square_pixels must be at least 1"));
+        }
+        let outline_width = outline_width
+            .map(|width| within("outline_width", width, MAX_OUTLINE_SQUARES))
+            .transpose()?;
         Ok(Self {
-            shape,
-            module_pixels,
+            square_style,
+            square_pixels,
             max_pixels,
-            margin_modules,
-            margin_color: margin_color.map(|color| color.0),
+            margin,
+            background: background.map(|color| color.0),
             outline_color: outline_color.map(|color| color.0),
             outline_width,
             logo,
-            backdrop,
+            watermark,
         })
+    }
+
+    /// Lists what is not the default.
+    fn __repr__(&self) -> String {
+        fn number<T: ToString>(name: &str, value: Option<T>) -> Option<String> {
+            value.map(|value| format!("{name}={}", value.to_string()))
+        }
+        let color = |name, color: Option<[u8; 3]>| {
+            color.map(|[red, green, blue]| format!("{name}='#{red:02x}{green:02x}{blue:02x}'"))
+        };
+        let is_plain = self.square_style == SquareStyle::Solid;
+        let fields = [
+            (!is_plain).then(|| format!("square_style='{}'", self.square_style.name())),
+            number("square_pixels", self.square_pixels),
+            number("max_pixels", self.max_pixels),
+            number("margin", self.margin),
+            color("background", self.background),
+            color("outline_color", self.outline_color),
+            number("outline_width", self.outline_width),
+            number("logo", self.logo.as_ref().map(Logo::__repr__)),
+            number(
+                "watermark",
+                self.watermark.as_ref().map(Watermark::__repr__),
+            ),
+        ];
+        let fields = fields.into_iter().flatten().collect::<Vec<_>>();
+        format!("Style({})", fields.join(", "))
     }
 }
 
 impl Style {
     fn apply<'a>(&'a self, drawing: Drawing<'a>) -> Drawing<'a> {
-        let mut drawing = drawing.with_shape(self.shape);
-        if let Some(pixels) = self.module_pixels {
-            drawing = drawing.with_module_pixels(pixels);
+        let mut drawing = drawing.with_square_style(self.square_style);
+        if let Some(pixels) = self.square_pixels {
+            drawing = drawing.with_square_pixels(pixels);
         }
         if let Some(pixels) = self.max_pixels {
             drawing = drawing.with_max_pixels(pixels);
         }
-        if let Some(modules) = self.margin_modules {
-            drawing = drawing.with_margin_modules(modules);
+        if let Some(squares) = self.margin {
+            drawing = drawing.with_margin(squares);
         }
-        if let Some(color) = self.margin_color {
-            drawing = drawing.with_margin_color(color);
+        if let Some(color) = self.background {
+            drawing = drawing.with_background(color);
         }
         if let Some(color) = self.outline_color {
             drawing = drawing.with_outline_color(color);
@@ -172,16 +233,15 @@ impl Style {
         if let Some(width) = self.outline_width {
             drawing = drawing.with_outline_width(width);
         }
-        if let Some(backdrop) = &self.backdrop {
-            let backdrop = backdrop.get();
-            drawing = drawing.with_backdrop(&backdrop.picture, backdrop.opacity);
+        if let Some(watermark) = &self.watermark {
+            drawing = drawing.with_watermark(&watermark.picture, watermark.opacity);
         }
         if let Some(logo) = &self.logo {
             let Logo {
                 picture,
                 position,
                 share,
-            } = logo.get();
+            } = logo;
             let logo = crate::Logo::new(picture).with_position(*position);
             drawing = drawing.with_logo(match share {
                 Some(share) => logo.with_share(*share),
@@ -192,17 +252,17 @@ impl Style {
     }
 }
 
-/// An encoded symbol, which can be drawn at any scale.
+/// An encoded code, which can be drawn at any scale.
 #[pyclass(frozen, module = "qoolr")]
-pub(super) struct Symbol(crate::Symbol);
+pub(super) struct Code(crate::Code);
 
-impl From<crate::Symbol> for Symbol {
-    fn from(symbol: crate::Symbol) -> Self {
-        Self(symbol)
+impl From<crate::Code> for Code {
+    fn from(code: crate::Code) -> Self {
+        Self(code)
     }
 }
 
-impl Symbol {
+impl Code {
     /// Hands the drawing in the requested style to `render`, without the interpreter lock.
     fn render<T: Send>(
         &self,
@@ -221,20 +281,20 @@ impl Symbol {
 }
 
 #[pymethods]
-impl Symbol {
-    /// Modules per side, without margin.
+impl Code {
+    /// Squares per side, without margin.
     #[getter]
-    fn side_modules(&self) -> usize {
-        self.0.side_modules()
+    fn side(&self) -> usize {
+        self.0.side()
     }
 
-    /// Share of the code that is parity, from 0 to 1.
+    /// Share of the code that is error correction, from 0 to 1.
     #[getter]
-    fn parity_share(&self) -> f32 {
-        self.0.parity_share()
+    fn error_correction_share(&self) -> f32 {
+        self.0.error_correction_share()
     }
 
-    /// Colors the symbol is drawn in.
+    /// Colors the code is drawn in.
     #[getter]
     fn palette(&self) -> Palette {
         Palette(*self.0.palette())
@@ -242,9 +302,9 @@ impl Symbol {
 
     fn __repr__(&self) -> String {
         format!(
-            "Symbol(side_modules={}, parity_share={:.2})",
-            self.side_modules(),
-            self.parity_share()
+            "Code(side={}, error_correction_share={:.2})",
+            self.side(),
+            self.error_correction_share()
         )
     }
 
@@ -252,11 +312,11 @@ impl Symbol {
     ///
     /// Args:
     ///     style: Settings for drawing.
-    ///     transparent: Leave the background around the symbol transparent.
+    ///     transparent: Leave the background around the code transparent.
     ///
     /// Raises:
-    ///     QoolrError: The image would be too large or too small, or the logo, backdrop, mask or
-    ///         picture would make the symbol unreadable.
+    ///     QoolrError: The image would be too large or too small, or the logo, watermark, shape or
+    ///         picture would make the code unreadable.
     #[pyo3(signature = (style = None, *, transparent = false))]
     fn to_pil<'py>(
         &self,
@@ -278,7 +338,7 @@ impl Symbol {
     ///
     /// Args:
     ///     style: Settings for drawing.
-    ///     transparent: Leave the background around the symbol transparent.
+    ///     transparent: Leave the background around the code transparent.
     ///
     /// Raises:
     ///     QoolrError: As for `to_pil`.
@@ -295,16 +355,24 @@ impl Symbol {
         Ok(PyBytes::new(py, &file))
     }
 
-    /// Creates a compact SVG document with one unit per module.
+    /// Creates a compact SVG document with one unit per square.
     ///
     /// Args:
     ///     style: Settings for drawing.
+    ///     transparent: Leave the background around the code transparent.
     ///
     /// Raises:
     ///     QoolrError: As for `to_pil`.
-    #[pyo3(signature = (style = None))]
-    fn to_svg(&self, py: Python<'_>, style: Option<Py<Style>>) -> PyResult<String> {
-        self.render(py, style.as_ref(), |drawing| Ok(drawing.to_svg()?))
+    #[pyo3(signature = (style = None, *, transparent = false))]
+    fn to_svg(
+        &self,
+        py: Python<'_>,
+        style: Option<Py<Style>>,
+        transparent: bool,
+    ) -> PyResult<String> {
+        self.render(py, style.as_ref(), |drawing| {
+            Ok(drawing.to_svg(transparent)?)
+        })
     }
 
     /// Creates text for terminals with 24-bit color. Only the margin of the style applies.
@@ -324,8 +392,7 @@ impl Symbol {
     /// Args:
     ///     path: File to create or replace.
     ///     style: Settings for drawing.
-    ///     transparent: Leave the background around the symbol transparent. SVG files do not
-    ///         support this.
+    ///     transparent: Leave the background around the code transparent.
     ///
     /// Raises:
     ///     ValueError: The extension is not supported.
@@ -345,16 +412,11 @@ impl Symbol {
         let extension = extension
             .as_deref()
             .and_then(|extension| extension.to_str());
-        if extension == Some("svg") && transparent {
-            return Err(PyValueError::new_err(
-                "transparent backgrounds need a .png or .webp file",
-            ));
-        }
         self.render(py, style.as_ref(), |drawing| {
             let file = match extension {
                 Some("png") => drawing.to_png(transparent)?,
                 Some("webp") => drawing.to_webp(transparent)?,
-                Some("svg") => drawing.to_svg()?.into_bytes(),
+                Some("svg") => drawing.to_svg(transparent)?.into_bytes(),
                 _ => {
                     return Err(PyValueError::new_err(format!(
                         "cannot write {}; use .png, .webp or .svg",

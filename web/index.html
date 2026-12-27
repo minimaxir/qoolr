@@ -12,23 +12,12 @@
     <title>qoolr: text in color codes</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%238a9396' d='M0 0h32v32H0z'/%3E%3Cpath fill='%231b4b94' d='M1 1h9v9H1zM22 11h9v9h-9zM11 22h9v9h-9z'/%3E%3Cpath fill='%23e2a92b' d='M11 1h10v9H11zM1 22h9v9H1z'/%3E%3Cpath fill='%23b5342b' d='M22 1h9v9h-9zM11 11h10v10H11z'/%3E%3Cpath fill='%230f6a4c' d='M1 11h9v10H1zM22 22h9v9h-9z'/%3E%3C/svg%3E"
+      href="icon.svg"
     />
 
     <!-- styles.css imports Blades into a cascade layer; preloading avoids the import waterfall. -->
-    <link
-      rel="preload"
-      as="style"
-      href="https://cdn.jsdelivr.net/npm/@anyblades/blades@3/css/blades.min.css"
-    />
-
-    <!-- The width axis of Mona Sans lets a letter of the name fill its square tile. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,400..800&amp;display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preload" as="style" href="vendor/blades.min.css" />
+    <link rel="preload" as="font" type="font/woff2" href="vendor/mona-sans-latin.woff2" crossorigin />
 
     <script>
       // Apply the saved preference before paint; otherwise follow the operating system.
@@ -42,6 +31,7 @@
       }
     </script>
 
+    <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="modulepreload" href="app.js" />
   </head>
@@ -51,6 +41,8 @@
     <svg hidden>
       <path id="download" d="M12 4v11m-5-5 5 5 5-5M5 20h14" />
       <path id="copy" d="M9 9h11v11H9zM5 15H4V4h11v1" />
+      <path id="share" d="M12 15V3m-5 5 5-5 5 5M8 11H5v10h14V11h-3" />
+      <path id="expand" d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
       <path id="camera" d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" />
       <path id="check" d="m5 13 4.5 4.5L19 7" />
       <path id="cross" d="M6 6l12 12M18 6 6 18" />
@@ -58,7 +50,7 @@
 
     <header class="masthead">
       <h1 class="name" aria-label="qoolr"><span style="--tile: #1f2a38">q</span><span style="--tile: #7d5a68">o</span><span style="--tile: #e3b05a">o</span><span style="--tile: #94c2ba">l</span><span style="--tile: #fdf6e3">r</span></h1>
-      <button type="button" class="icon-button" id="theme" aria-pressed="false">
+      <button type="button" class="icon-button" id="theme">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
           <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
@@ -72,6 +64,10 @@
       </a>
     </header>
 
+    <!-- Says once what happened, instead of every change of the numbers on the page. -->
+    <p class="visually-hidden" id="announcer" role="status"></p>
+    <p class="visually-hidden" id="reading-announcer" role="status"></p>
+
     <main class="wall">
       <section class="encode" aria-labelledby="encode-title">
         <div class="slab source">
@@ -80,8 +76,48 @@
             <p>Turn text into a code</p>
           </header>
           <label for="text">Text</label>
-          <textarea id="text" rows="4" spellcheck="false" placeholder="Type or paste text">
-These colored tiles spell out this message. Change the words, and the tiles change too. If a few tiles get dirty or covered, the message can still be read.</textarea>
+          <textarea id="text" rows="4" dir="auto" aria-describedby="text-problem" spellcheck="false" placeholder="Type or paste text">
+These colored squares spell out this message. Change the words, and the squares change too. If a few squares get dirty or covered, the message can still be read.</textarea>
+          <script>
+            // Keeps the text from the first letter on, and speaks up if the rest of the page does
+            // not load. app.js takes over from it.
+            var early = (() => {
+              const KEY = "qoolr-session";
+              const $ = (id) => document.getElementById(id);
+              const field = $("text");
+              const saved = () => {
+                try {
+                  return JSON.parse(sessionStorage.getItem(KEY)) ?? {};
+                } catch {
+                  return {};
+                }
+              };
+              const save = () => {
+                try {
+                  sessionStorage.setItem(KEY, JSON.stringify({ ...saved(), text: field.value }));
+                } catch {
+                  /* The text then lasts until the page is reloaded. */
+                }
+              };
+              const retry = () => location.reload();
+              field.value = saved().text ?? field.value;
+              field.addEventListener("input", save);
+              const slow = setTimeout(() => {
+                $("stage-status").hidden = true;
+                $("encode-error").hidden = false;
+                $("announcer").textContent = $("encode-error").textContent;
+                $("retry").hidden = false;
+                $("retry").addEventListener("click", retry);
+              }, 8000);
+              return {
+                stop() {
+                  clearTimeout(slow);
+                  field.removeEventListener("input", save);
+                  $("retry").removeEventListener("click", retry);
+                },
+              };
+            })();
+          </script>
           <div class="row">
             <label class="button plain">
               Open a text file
@@ -92,20 +128,29 @@ These colored tiles spell out this message. Change the words, and the tiles chan
               <span id="room-bar" aria-hidden="true" hidden></span>
             </p>
           </div>
+          <p id="text-problem" class="error" role="alert"></p>
         </div>
 
         <figure class="result" aria-label="Your code">
           <div id="stage" aria-busy="true">
             <canvas id="canvas" role="img" aria-label="Color code that holds the text" hidden></canvas>
             <p id="stage-status">Loading&#8230;</p>
-            <p id="encode-error" class="error" role="alert" hidden></p>
+            <p id="encode-error" class="error" hidden>The page is still loading. If this takes much longer, check the connection and try again.</p>
+            <button type="button" id="retry" hidden>Try again</button>
+            <button type="button" class="plain icon-button" id="enlarge" aria-label="Show the code in the whole window" data-tooltip="Show the code in the whole window" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#expand" /></svg>
+            </button>
           </div>
           <figcaption>
-            <p class="slab stats" id="encode-stats" role="status"></p>
+            <p class="slab stats" id="encode-stats"></p>
             <div class="downloads" role="group" aria-label="Copy or download the code">
               <button type="button" id="copy-code" aria-label="Copy as PNG" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#copy" /></svg>
                 <span>Copy</span>
+              </button>
+              <button type="button" id="share-code" aria-label="Share as PNG" disabled hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#share" /></svg>
+                <span>Share</span>
               </button>
               <button type="button" data-format="png" aria-label="Download as PNG" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#download" /></svg>
@@ -120,7 +165,7 @@ These colored tiles spell out this message. Change the words, and the tiles chan
         </figure>
 
         <details class="settings" id="settings" open>
-          <summary class="slab">Colors, tiles and size</summary>
+          <summary class="slab">Colors, squares and size</summary>
 
           <!-- Outside a dialog, this method keeps the Enter key from sending the form. -->
           <form id="settings-form" method="dialog">
@@ -197,6 +242,7 @@ These colored tiles spell out this message. Change the words, and the tiles chan
                 </select>
                 <select id="color-set" data-counts="2 4 8" class="swatched" data-mode="set" aria-label="Color set" hidden>
                   <option value="rgb" data-counts="4 8 16" selected>RGB, easiest to read</option>
+                  <option value="cmyk">CMYK, for packaging</option>
                   <option value="category10">Category 10</option>
                   <option value="tableau10">Tableau 10</option>
                   <option value="accent">Accent</option>
@@ -226,18 +272,18 @@ These colored tiles spell out this message. Change the words, and the tiles chan
             </div>
 
             <div class="slab fields">
-              <fieldset class="choices wide" id="shape">
-                <legend>Tile shape</legend>
-                <label><input type="radio" name="shape" value="tiles" checked /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0.7" y="0.7" width="6.6" height="6.6" rx="1" /><rect x="8.7" y="0.7" width="6.6" height="6.6" rx="1" /><rect x="8.7" y="8.7" width="6.6" height="6.6" rx="1" /><rect x="16.7" y="8.7" width="6.6" height="6.6" rx="1" /><rect x="0.7" y="16.7" width="6.6" height="6.6" rx="1" /><rect x="16.7" y="16.7" width="6.6" height="6.6" rx="1" /></svg>Gaps</span></label>
-                <label><input type="radio" name="shape" value="square" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0" y="0" width="8" height="8" rx="0" /><rect x="8" y="0" width="8" height="8" rx="0" /><rect x="8" y="8" width="8" height="8" rx="0" /><rect x="16" y="8" width="8" height="8" rx="0" /><rect x="0" y="16" width="8" height="8" rx="0" /><rect x="16" y="16" width="8" height="8" rx="0" /></svg>Solid</span></label>
-                <label><input type="radio" name="shape" value="fluid" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 0h8a4 4 0 0 1 4 4v4h4a4 4 0 0 1 4 4v8a4 4 0 0 1-8 0v-4h-4a4 4 0 0 1-4-4V8H4a4 4 0 0 1 0-8z" /><circle cx="4" cy="20" r="4" /></svg>Fluid</span></label>
-                <label><input type="radio" name="shape" value="dots" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0.4" y="0.4" width="7.2" height="7.2" rx="3.6" /><rect x="8.4" y="0.4" width="7.2" height="7.2" rx="3.6" /><rect x="8.4" y="8.4" width="7.2" height="7.2" rx="3.6" /><rect x="16.4" y="8.4" width="7.2" height="7.2" rx="3.6" /><rect x="0.4" y="16.4" width="7.2" height="7.2" rx="3.6" /><rect x="16.4" y="16.4" width="7.2" height="7.2" rx="3.6" /></svg>Round</span></label>
-                <label><input type="radio" name="shape" value="diamonds" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 0l4 4-4 4-4-4z" /><path d="M12 0l4 4-4 4-4-4z" /><path d="M12 8l4 4-4 4-4-4z" /><path d="M20 8l4 4-4 4-4-4z" /><path d="M4 16l4 4-4 4-4-4z" /><path d="M20 16l4 4-4 4-4-4z" /></svg>Diamond</span></label>
+              <fieldset class="choices wide" id="square-style">
+                <legend>Square style</legend>
+                <label><input type="radio" name="square-style" value="rounded" checked /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0.7" y="0.7" width="6.6" height="6.6" rx="1" /><rect x="8.7" y="0.7" width="6.6" height="6.6" rx="1" /><rect x="8.7" y="8.7" width="6.6" height="6.6" rx="1" /><rect x="16.7" y="8.7" width="6.6" height="6.6" rx="1" /><rect x="0.7" y="16.7" width="6.6" height="6.6" rx="1" /><rect x="16.7" y="16.7" width="6.6" height="6.6" rx="1" /></svg>Rounded</span></label>
+                <label><input type="radio" name="square-style" value="solid" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0" y="0" width="8" height="8" rx="0" /><rect x="8" y="0" width="8" height="8" rx="0" /><rect x="8" y="8" width="8" height="8" rx="0" /><rect x="16" y="8" width="8" height="8" rx="0" /><rect x="0" y="16" width="8" height="8" rx="0" /><rect x="16" y="16" width="8" height="8" rx="0" /></svg>Solid</span></label>
+                <label><input type="radio" name="square-style" value="fluid" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 0h8a4 4 0 0 1 4 4v4h4a4 4 0 0 1 4 4v8a4 4 0 0 1-8 0v-4h-4a4 4 0 0 1-4-4V8H4a4 4 0 0 1 0-8z" /><circle cx="4" cy="20" r="4" /></svg>Fluid</span></label>
+                <label><input type="radio" name="square-style" value="dots" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0.4" y="0.4" width="7.2" height="7.2" rx="3.6" /><rect x="8.4" y="0.4" width="7.2" height="7.2" rx="3.6" /><rect x="8.4" y="8.4" width="7.2" height="7.2" rx="3.6" /><rect x="16.4" y="8.4" width="7.2" height="7.2" rx="3.6" /><rect x="0.4" y="16.4" width="7.2" height="7.2" rx="3.6" /><rect x="16.4" y="16.4" width="7.2" height="7.2" rx="3.6" /></svg>Dots</span></label>
+                <label><input type="radio" name="square-style" value="diamonds" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 0l4 4-4 4-4-4z" /><path d="M12 0l4 4-4 4-4-4z" /><path d="M12 8l4 4-4 4-4-4z" /><path d="M20 8l4 4-4 4-4-4z" /><path d="M4 16l4 4-4 4-4-4z" /><path d="M20 16l4 4-4 4-4-4z" /></svg>Diamonds</span></label>
               </fieldset>
 
               <div class="field">
-                <label for="outline"><span data-tooltip="Cuts the code into this shape, which leaves less room for text.">Outline</span></label>
-                <select id="outline">
+                <label for="shape"><span data-tooltip="Cuts the code into this shape, which leaves less room for text.">Shape</span></label>
+                <select id="shape">
                   <option value="" selected>Square</option>
                   <option value="apple">Apple</option>
                   <option value="cat">Cat</option>
@@ -251,64 +297,83 @@ These colored tiles spell out this message. Change the words, and the tiles chan
                   <option value="leaf">Leaf</option>
                   <option value="moon">Moon</option>
                   <option value="star">Star</option>
-                  <option value="custom">Your own image</option>
+                  <option value="custom">Your image</option>
                 </select>
-                <div id="outline-custom" hidden>
-                  <input type="file" id="outline-file" accept="image/png,image/jpeg,image/webp" aria-label="Image for the outline" aria-describedby="outline-hint" />
-                  <p class="hint" id="outline-hint">A dark shape on white, or a PNG or WebP with a transparent background.</p>
+                <p id="shape-problem" class="error" role="alert"></p>
+                <div class="chooser" id="shape-custom" hidden>
+                  <label class="button plain">
+                    Choose an image
+                    <input type="file" id="shape-file" class="visually-hidden" accept="image/png,image/jpeg,image/webp" aria-describedby="shape-name shape-hint" />
+                  </label>
+                  <p class="file-name" id="shape-name"></p>
+                  <p class="hint" id="shape-hint">A dark shape on white, or a PNG or WebP with a transparent background.</p>
                 </div>
               </div>
 
+              <div class="field" id="outline-field" hidden>
+                <label for="outline"><span data-tooltip="A line around the shape. The automatic color stands out from the background.">Outline</span></label>
+                <select id="outline">
+                  <option value="" selected>None</option>
+                  <option value="automatic">Automatic color</option>
+                  <option value="custom">Your color</option>
+                </select>
+                <input type="color" id="outline-color" value="#c8285a" aria-label="Outline color" hidden />
+              </div>
+
               <div class="field">
-                <label for="picture"><span data-tooltip="Puts your image into the code. Either the tiles form the image, or it covers the middle as a logo.">Picture</span></label>
+                <label for="picture"><span data-tooltip="Puts your image into the code. Either the squares form the image, or it covers the middle as a logo.">Picture</span></label>
                 <select id="picture">
                   <option value="" selected>None</option>
-                  <option value="mosaic">Built from the tiles</option>
-                  <option value="logo">Logo in the middle</option>
+                  <option value="picture">Made of squares</option>
+                  <option value="logo">Centered logo</option>
                 </select>
-                <div id="picture-custom" hidden>
-                  <input type="file" id="picture-file" accept="image/png,image/jpeg,image/webp" aria-label="Picture for the code" />
+                <div class="chooser" id="picture-custom" hidden>
+                  <label class="button plain">
+                    Choose a picture
+                    <input type="file" id="picture-file" class="visually-hidden" accept="image/png,image/jpeg,image/webp" aria-describedby="picture-name" />
+                  </label>
+                  <p class="file-name" id="picture-name"></p>
                 </div>
               </div>
 
               <div class="field">
-                <label for="grout"><span data-tooltip="Fills the gaps between the tiles and the margin around the code.">Grout between tiles</span></label>
-                <select id="grout">
+                <label for="background"><span data-tooltip="The color between the squares and of the margin around the code. A clear margin shows what is behind it, but the gaps stay filled, because the lightest squares look the same.">Background</span></label>
+                <select id="background">
                   <option value="" selected>Lightest color</option>
                   <option value="#ffffff">White</option>
                   <option value="#8a9396">Grey</option>
                   <option value="#000000">Black</option>
-                  <option value="custom">Another color</option>
-                  <option value="transparent">Transparent</option>
+                  <option value="custom">Your color</option>
+                  <option value="transparent">Clear margin</option>
                 </select>
-                <input type="color" id="grout-color" value="#1b4b94" aria-label="Grout color" hidden />
+                <input type="color" id="background-color" value="#1b4b94" aria-label="Background color" hidden />
               </div>
 
               <div class="field">
-                <label for="protection"><span data-tooltip="Keeps the code readable when part of it is dirty, covered or blurred. Stronger protection leaves less room for text.">Damage protection</span></label>
-                <select id="protection" aria-describedby="protection-raised protection-hint">
-                  <option value="low">Weak</option>
+                <label for="error-correction"><span data-tooltip="Keeps the code readable when part of it is dirty, covered or blurred. More of it leaves less room for text.">Error correction</span></label>
+                <select id="error-correction" aria-describedby="error-correction-raised error-correction-hint">
+                  <option value="low">Low</option>
                   <option value="medium">Medium</option>
-                  <option value="high" selected>Strong</option>
-                  <option value="extreme">Strongest</option>
+                  <option value="high" selected>High</option>
+                  <option value="extreme">Extreme</option>
                 </select>
-                <p class="hint" id="protection-raised" role="status"></p>
+                <p class="hint" id="error-correction-raised" role="status"></p>
               </div>
 
               <div class="field">
-                <label for="side"><span data-tooltip="The number of tiles on each side. A larger code holds more text and survives more damage, but a photo of it must be sharper.">Code size</span></label>
+                <label for="side"><span data-tooltip="The number of squares on each side. A larger code holds more text and survives more damage, but a photo of it must be sharper.">Code size</span></label>
                 <select id="side">
                   <option value="" selected>Fits the text</option>
                 </select>
               </div>
 
               <div class="field">
-                <label for="image-pixels"><span data-tooltip="The most pixels on each side of the PNG and of the copied image. Tiles get as many whole pixels as fit. An SVG is sharp at any size.">Image size</span> <output for="image-pixels" id="image-pixels-value">768 px</output></label>
+                <label for="image-pixels"><span data-tooltip="The most pixels on each side of the PNG and of the copied image. Squares get as many whole pixels as fit. An SVG is sharp at any size.">Image size</span> <output for="image-pixels" id="image-pixels-value">768 px</output></label>
                 <input type="range" id="image-pixels" min="640" max="4096" step="128" value="768" aria-valuetext="768 pixels" aria-describedby="image-pixels-hint" />
               </div>
 
               <p class="hint wide" id="image-pixels-hint"></p>
-              <p class="hint wide" id="protection-hint"></p>
+              <p class="hint wide" id="error-correction-hint"></p>
               <button type="button" class="plain wide" id="reset-settings" data-tooltip="Returns every setting to its default. Your text stays." data-disabled-tooltip="All settings are at their defaults." disabled>Reset settings</button>
             </div>
           </form>
@@ -340,8 +405,8 @@ These colored tiles spell out this message. Change the words, and the tiles chan
           </div>
         </div>
 
-        <div class="slab readout" aria-live="polite">
-          <p class="stats" id="decode-stats" role="status"></p>
+        <div class="slab readout" id="readout">
+          <p class="stats" id="decode-stats"></p>
           <p id="decode-error" class="error" role="alert" hidden></p>
           <div id="texts">
             <p class="hint">The text appears here. An image may show several codes, at any angle.</p>
@@ -375,6 +440,11 @@ These colored tiles spell out this message. Change the words, and the tiles chan
         <p class="error" id="trial-problem"></p>
         <form method="dialog"><button class="plain">Close</button></form>
       </article>
+    </dialog>
+
+    <dialog class="poster" id="poster" aria-label="Your code">
+      <img id="poster-image" alt="Color code that holds the text" />
+      <form method="dialog"><button class="plain">Close</button></form>
     </dialog>
 
     <footer>

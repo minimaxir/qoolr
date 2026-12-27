@@ -142,7 +142,7 @@ impl Sheet {
             codes.height() as f32 / longest,
         );
         let pixels_per_unit = side as f32 / (2.0 * Self::REACH);
-        // Small tiles are averaged here, because the lens cannot see them one by one either.
+        // Small squares are averaged here, because the lens cannot see them one by one either.
         let is_reduced = longest > 2.0 * pixels_per_unit;
         let reduced = is_reduced.then(|| {
             let [width, height] =
@@ -310,8 +310,8 @@ struct Bend {
     wear: f32,
 }
 
-/// Crumpled paper is a net of facets. Here they are triangles between points of random height, large
-/// ones with smaller ones on top, added to the `relief` of the sheet.
+/// Crumpled paper is a net of facets. Here they are triangles between points of random height,
+/// large ones with smaller ones on top, added to the `relief` of the sheet.
 fn bend(point: Point, relief: [f32; 3], creases: f32) -> Bend {
     let [mut height, mut across, mut down] = relief;
     let mut wear = 0.0_f32;

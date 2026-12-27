@@ -1,11 +1,11 @@
-//! Decides how far each part of the symbol can be believed.
+//! Decides how far each part of the code can be believed.
 //!
 //! A sticker, finger or reflection does not look noisy: it reads as confident nonsense,
 //! which hurts error correction twice as much as a known gap. Two signs give it away.
 //! Data is never one color over an area, not even in a picture, and nonsense agrees with the known
-//! modules and with the error correction only half of the time.
+//! squares and with the error correction only half of the time.
 //!
-//! A more thorough look, for symbols that cannot be read otherwise, estimates how many modules
+//! A more thorough look, for codes that cannot be read otherwise, estimates how many squares
 //! show a wrong color, everywhere and in each area.
 
 use std::ops::Range;
@@ -15,20 +15,20 @@ use crate::layout::MAX_BITS;
 use crate::linear::{axpy, dot};
 use crate::sample::surrounding;
 
-/// Modules per side of the blocks that share one reliability estimate.
+/// Squares per side of the blocks that share one reliability estimate.
 const BLOCK: usize = 6;
-/// Modules on each side of the center in the uniformity test.
+/// Squares on each side of the center in the uniformity test.
 const REACH: usize = 2;
-/// Share of modules with the same label, as a fraction, that hardly ever occurs over such an
+/// Share of squares with the same label, as a fraction, that hardly ever occurs over such an
 /// area, neither by chance nor in a picture.
 const UNIFORM_SHARE: (usize, usize) = (3, 4);
 /// Bits of typical behavior assumed per block before any evidence.
 const PRIOR_WEIGHT: f32 = 4.0;
 /// Influence of the eight surrounding blocks on a block's estimate.
 const SURROUND_WEIGHT: f32 = 0.5;
-/// Shares of wrong modules that a block may have.
+/// Shares of wrong squares that a block may have.
 const DOUBTS: [f32; 10] = [0.002, 0.03, 0.08, 0.15, 0.25, 0.37, 0.5, 0.65, 0.82, 0.995];
-/// Influence of every module on the estimate. The labels' fits are not quite independent.
+/// Influence of every square on the estimate. The labels' fits are not quite independent.
 const FIT_WEIGHT: f32 = 0.3;
 /// Passes that settle how common each share is, and blocks assumed for each before them.
 const DOUBT_PASSES: usize = 8;
@@ -38,10 +38,10 @@ const DOUBT_WEIGHT: f32 = 0.02;
 ///
 /// # Arguments
 ///
-/// * `evidence` - Log-likelihood ratios for every module bit, changed in place.
-/// * `side` - Modules per side.
-/// * `bits` - Bits per module.
-/// * `expected` - Independent expectation for every bit: certain for known modules,
+/// * `evidence` - Log-likelihood ratios for every square bit, changed in place.
+/// * `side` - Squares per side.
+/// * `bits` - Bits per square.
+/// * `expected` - Independent expectation for every bit: certain for known squares,
 ///   the error correction's opinion for data, zero where there is none. Without it, only plain
 ///   areas are ignored.
 pub(crate) fn discount(
@@ -75,7 +75,7 @@ fn near(position: usize, side: usize) -> Range<usize> {
     position.saturating_sub(REACH)..(position + REACH + 1).min(side)
 }
 
-/// The likeliest label of every module, with a border of labels that no module has.
+/// The likeliest label of every square, with a border of labels that no square has.
 struct Labels {
     side: usize,
     padded: Vec<u8>,
@@ -95,7 +95,7 @@ impl Labels {
         Self { side, padded }
     }
 
-    /// Counts for every module in `row` how many of those around it, itself included, have its
+    /// Counts for every square in `row` how many of those around it, itself included, have its
     /// label.
     fn count_alike(&self, row: usize, counts: &mut [u8]) {
         let stride = self.side + 2 * REACH;
@@ -144,9 +144,9 @@ fn block_scales(evidence: &[SoftBits], side: usize, expected: &[SoftBits]) -> Ve
         .collect()
 }
 
-/// Block that a module belongs to.
-fn block_of(module: usize, side: usize) -> usize {
-    module / side / BLOCK * side.div_ceil(BLOCK) + module % side / BLOCK
+/// Block that a square belongs to.
+fn block_of(square: usize, side: usize) -> usize {
+    square / side / BLOCK * side.div_ceil(BLOCK) + square % side / BLOCK
 }
 
 /// The blocks next to `block` in a square of `blocks` per side.
@@ -156,34 +156,34 @@ fn blocks_around(block: usize, blocks: usize) -> impl Iterator<Item = usize> {
         .filter(move |&other| other != block)
 }
 
-/// Size of a symbol.
+/// Size of a code.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Extent {
-    /// Modules per side.
+    /// Squares per side.
     pub(crate) side: usize,
-    /// Bits per module.
+    /// Bits per square.
     pub(crate) bits: usize,
 }
 
-/// Probability that each module shows another color than the one it was written with.
+/// Probability that each square shows another color than the one it was written with.
 ///
-/// The color of a wrong module is random, so it often contradicts what is known. How often
+/// The color of a wrong square is random, so it often contradicts what is known. How often
 /// is estimated for every block and its surroundings, starting from how common each share of
-/// wrong modules is in the whole symbol.
+/// wrong squares is in the whole code.
 ///
 /// # Arguments
 ///
-/// * `extent` - Size of the symbol.
-/// * `module` - Relative likelihood of each label by the color of a module, and the probability
-///   of each without looking at it. `None` if the module cannot be seen.
+/// * `extent` - Size of the code.
+/// * `square` - Relative likelihood of each label by the color of a square, and the probability
+///   of each without looking at it. `None` if the square cannot be seen.
 pub(crate) fn doubts(
     Extent { side, bits }: Extent,
-    module: impl Fn(usize) -> Option<(Shares, Shares)>,
+    square: impl Fn(usize) -> Option<(Shares, Shares)>,
 ) -> Vec<f32> {
     let blocks = side.div_ceil(BLOCK);
     let mut own = vec![[0.0_f32; DOUBTS.len()]; blocks * blocks];
     for index in 0..side * side {
-        let Some((fits, written)) = module(index) else {
+        let Some((fits, written)) = square(index) else {
             continue;
         };
         let chance = fits.iter().sum::<f32>() / (1 << bits) as f32;
@@ -215,11 +215,11 @@ pub(crate) fn doubts(
         .map(|log| dot(&posterior(log, &common), &DOUBTS))
         .collect::<Vec<_>>();
     (0..side * side)
-        .map(|module| means[block_of(module, side)])
+        .map(|square| means[block_of(square, side)])
         .collect()
 }
 
-/// Probability of each share of wrong modules, from the logarithm of its likelihood and how
+/// Probability of each share of wrong squares, from the logarithm of its likelihood and how
 /// `common` it is.
 fn posterior(logs: &[f32; DOUBTS.len()], common: &[f32; DOUBTS.len()]) -> [f32; DOUBTS.len()] {
     let peak = logs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
@@ -273,7 +273,7 @@ mod tests {
 
     fn scrambled(seed: u64, bits: usize) -> Vec<SoftBits> {
         (0..SIDE * SIDE)
-            .map(|module| certain(mix(&[seed, module as u64]) as u8 % (1 << bits), bits))
+            .map(|square| certain(mix(&[seed, square as u64]) as u8 % (1 << bits), bits))
             .collect()
     }
 
@@ -335,22 +335,22 @@ mod tests {
                 _ => 0.0,
             })
         };
-        let written = (0..(SIDE * SIDE) as u64).map(|module| mix(&[0, module]) % LABELS);
+        let written = (0..(SIDE * SIDE) as u64).map(|square| mix(&[0, square]) % LABELS);
         // The upper third shows random colors.
-        let shown = written.clone().enumerate().map(|(module, label)| {
-            if module < 12 * SIDE {
-                mix(&[1, module as u64]) % LABELS
+        let shown = written.clone().enumerate().map(|(square, label)| {
+            if square < 12 * SIDE {
+                mix(&[1, square as u64]) % LABELS
             } else {
                 label
             }
         });
-        let modules = shown.zip(written).collect::<Vec<_>>();
+        let squares = shown.zip(written).collect::<Vec<_>>();
         let extent = Extent {
             side: SIDE,
             bits: 3,
         };
-        let doubts = doubts(extent, |module| {
-            let (shown, written) = modules[module];
+        let doubts = doubts(extent, |square| {
+            let (shown, written) = squares[square];
             Some((shares(shown, 1e-3), shares(written, 0.0)))
         });
         assert!(doubts[0] > 0.9 && doubts[SIDE * SIDE - 1] < 0.05);

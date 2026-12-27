@@ -4,7 +4,8 @@ import {
   SIDES,
   duration,
   latestOnly,
-  mosaicProtection,
+  linked,
+  pictureErrorCorrection,
   room,
   seeds,
   size,
@@ -17,6 +18,9 @@ const MAX_TEXT_BYTES = 1_000_000;
 const SAMPLE_LETTERS = 50_000;
 /** Colors shown for each palette in the menus. */
 const MENU_SWATCHES = 8;
+/** Shown with the colors that stand for printing inks. */
+const INK_HINT =
+  "4 colors suit most packaging: each is one solid ink or the bare paper, so the print needs less ink and no ink has to line up on top of another. 8 colors fit more text into the same size. For print, save an SVG and ask the print shop to assign solid inks instead of converting the colors.";
 const FIRST_CUSTOM_COLORS = [
   "#101820",
   "#1b4b94",
@@ -31,14 +35,17 @@ const FIRST_CUSTOM_COLORS = [
 const MORE_COLORS = ["#7a3b1d", "#8fb84a", "#5a6b75", "#d977a5"];
 const MAX_CUSTOM_COLORS = 16;
 
-/** Tiles that the margin adds to a side of the image. */
+/** Squares that the margin adds to a side of the image. */
 const MARGIN = 2;
 
 const $ = (id) => document.getElementById(id);
 /** Value of the chosen radio button. */
 const chosen = (name) => document.querySelector(`[name="${name}"]:checked`).value;
-const startWorker = () =>
-  new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+/** A new address after a failure, because one that has stalled would block it for a while. */
+const startWorker = (isRetry) =>
+  new Worker(new URL(`./worker.js${isRetry ? `?retry=${Date.now()}` : ""}`, import.meta.url), {
+    type: "module",
+  });
 const encoding = new Engine(startWorker);
 // Reading a poor photo can take seconds, during which the code on the left stays live.
 const decoding = new Engine(startWorker);
@@ -49,20 +56,20 @@ const testers = Array.from(
   () => new Engine(startWorker),
 );
 
-/** Files behind the outline and the picture, numbered so that the worker knows new ones. */
-const images = { outline: undefined, picture: undefined };
+/** Files behind the shape and the picture, numbered so that the worker knows new ones. */
+const images = { shape: undefined, picture: undefined };
 let lastImage = 0;
 const numbered = (file) => file && { id: ++lastImage, file };
 
 /* ---------- Theme ---------- */
 
+const isStill = matchMedia("(prefers-reduced-motion: reduce)");
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 
 function showTheme() {
   const { theme } = document.documentElement.dataset;
   const isDark = theme ? theme === "dark" : systemTheme.matches;
   const label = `Switch to the ${isDark ? "light" : "dark"} theme`;
-  $("theme").setAttribute("aria-pressed", String(isDark));
   $("theme").setAttribute("aria-label", label);
   $("theme").dataset.tooltip = label;
   return isDark;
@@ -81,7 +88,40 @@ $("theme").addEventListener("click", () => {
 systemTheme.addEventListener("change", showTheme);
 showTheme();
 
+/* ---------- Announcements ---------- */
+
+/** Milliseconds without another change before screen readers hear of the last one. */
+const PAUSE = 1000;
+
+/**
+ * Returns a function that tells screen readers what happened through `region`, once nothing else
+ * follows. They hear the same message again only if it `isNews`.
+ */
+function announcer(region) {
+  let announcement;
+  return (message, isNews = false) => {
+    clearTimeout(announcement);
+    announcement = setTimeout(() => {
+      const isSame = region.textContent === message;
+      if (isSame && !isNews) return;
+      // They notice only changes, and do not read the space.
+      region.textContent = isSame ? `${message}\u00a0` : message;
+    }, PAUSE);
+  };
+}
+
+const announce = announcer($("announcer"));
+const announceReading = announcer($("reading-announcer"));
+
 /* ---------- Tooltips ---------- */
+
+/** Escape hides the tooltip in the way, until the pointer or the focus moves on. */
+addEventListener("keydown", ({ key }) => {
+  if (key === "Escape") document.documentElement.dataset.tooltips = "off";
+});
+for (const type of ["pointerover", "focusin"]) {
+  addEventListener(type, () => delete document.documentElement.dataset.tooltips);
+}
 
 /** Gives screen readers the tooltips, which are only drawn, as descriptions of their controls. */
 function describeControls() {
@@ -119,19 +159,25 @@ function palette() {
 }
 
 function settings() {
-  const grout = $("grout").value;
+  const background = $("background").value;
   const role = $("picture").value;
+  const outline = $("outline").value;
   return {
     palette: palette(),
-    protection: $("protection").value,
+    errorCorrection: $("error-correction").value,
     side: Number($("side").value) || undefined,
-    shape: chosen("shape"),
-    grout: grout === "custom" ? $("grout-color").value : grout.startsWith("#") ? grout : undefined,
-    transparent: grout === "transparent",
+    squareStyle: chosen("square-style"),
+    outlineColor: outline === "custom" ? $("outline-color").value : undefined,
+    outlineWidth: outline ? 1 : 0,
+    background:
+      background === "custom"
+        ? $("background-color").value
+        : background.startsWith("#") ? background : undefined,
+    transparent: background === "transparent",
     imagePixels: Number($("image-pixels").value),
-    outline: $("outline").value ? images.outline : undefined,
-    picture: role ? images.picture : undefined,
-    pictureRole: role,
+    shape: $("shape").value ? images.shape : undefined,
+    picture: role === "picture" ? images.picture : undefined,
+    logo: role === "logo" ? images.picture : undefined,
   };
 }
 
@@ -140,9 +186,18 @@ function setCodeButtons(isReady) {
   describeControls();
 }
 
+function offerRetry(isOffered) {
+  // The focus would go away with the button.
+  if (!isOffered && document.activeElement === $("retry")) $("text").focus();
+  $("retry").hidden = !isOffered;
+}
+
 /** Removes the last code, so that it is never taken for the one of the current text. */
-function clearCode(message, isError) {
+function clearCode(message, isError, canRetry = false) {
+  announce(message, canRetry);
+  offerRetry(canRetry);
   $("canvas").hidden = true;
+  $("enlarge").hidden = true;
   glaze.clear();
   $("stage-status").hidden = isError;
   $("encode-error").hidden = !isError;
@@ -150,43 +205,72 @@ function clearCode(message, isError) {
   $("encode-stats").textContent = "";
   $("strip").replaceChildren();
   $("strip-hint").hidden = true;
-  $("protection-hint").textContent = "";
+  $("error-correction-hint").textContent = "";
   $("image-pixels-hint").textContent = "";
   setCodeButtons(false);
 }
 
-function showCode({ rgba, pixels, tilePixels, side, parity, colors, encodeTime, drawTime }) {
+function showCode({ rgba, pixels, squarePixels, side, errorCorrectionShare, colors, encodeTime, drawTime }) {
   $("canvas").hidden = false;
+  $("enlarge").hidden = false;
   glaze.show({ rgba, pixels, cells: side + MARGIN });
-  paintPage(colors, rgba.subarray(0, 4));
+  paintPage(colors);
   $("stage-status").hidden = true;
   $("encode-error").hidden = true;
+  offerRetry(false);
+  announce(`The code is ready. It has ${side} by ${side} squares.`);
   $("encode-stats").replaceChildren(
-    line(`${side} × ${side} tiles, ${pixels} × ${pixels} px`),
+    line(`${side} × ${side} squares, ${pixels} × ${pixels} px`),
     // Where the line is too long, it breaks after the comma.
     line(`Encoded in ${duration(encodeTime)}, drawn in ${duration(drawTime)}`.replace(/(?<!,) /g, "\u00a0")),
   );
   $("strip").replaceChildren(...colors.map(swatch));
-  const listed = customColors().length;
-  const isListed = chosen("color-mode") === "custom";
-  $("strip").hidden = isListed && listed === colors.length;
-  $("strip-hint").hidden = !isListed || listed === colors.length;
-  $("strip-hint").textContent =
-    `Codes have 2, 4, 8 or 16 colors, so the ${colors.length} most distinct of your ${listed} are used.`;
-  $("protection-hint").textContent =
-    `${Math.round(parity * 100)}% of this code is error correction. A shorter text or a larger code leaves more room for it.`;
+  const mode = chosen("color-mode");
+  const difference = mode === "custom" ? otherColors(colors) : "";
+  const hint = usesInks() ? INK_HINT : difference;
+  $("strip").hidden = mode === "custom" && !difference;
+  $("strip-hint").hidden = !hint;
+  $("strip-hint").textContent = hint;
+  $("error-correction-hint").textContent =
+    `${Math.round(errorCorrectionShare * 100)}% of this code is error correction. A shorter text or a larger code leaves more room for it.`;
   $("image-pixels-hint").textContent =
-    `Each tile gets ${tilePixels} ${tilePixels === 1 ? "pixel" : "pixels"} per side at this image size.`;
+    `Each square gets ${squarePixels} ${squarePixels === 1 ? "pixel" : "pixels"} per side at this image size.`;
   setCodeButtons(true);
 }
 
-/** Glazes the page in the colors of the code, and sets the code in a wall of its own grout. */
-function paintPage(colors, [red, green, blue, alpha]) {
+/** Says why the code has other `colors` than those on the list, if it does. */
+function otherColors(colors) {
+  const listed = customColors();
+  const changed = colors.filter((color) => !listed.includes(color)).length;
+  const isShorter = colors.length < listed.length;
+  if (changed === 0 && !isShorter) return "";
+  const reasons = [];
+  if (isShorter) {
+    reasons.push(
+      `Codes have 2, 4, 8 or 16 colors, so ${colors.length} of your ${listed.length} are used.`,
+    );
+  }
+  if (changed > 0) {
+    reasons.push(
+      `${changed === 1 ? "One was" : `${changed} were`} changed, because cameras need a darkest and a lightest color that differ more.`,
+    );
+  }
+  const enough = 2 ** Math.floor(Math.log2(listed.length) + 1);
+  const range = changed > 0 ? " One of them must be darker or lighter than yours, such as black or white." : "";
+  if (changed > 0 && listed.length > 2) {
+    reasons.push("To keep the others exact, replace one of yours with black or white.");
+  } else if (enough <= MAX_CUSTOM_COLORS) {
+    reasons.push(`To keep all of yours, add colors until there are ${enough}.${range}`);
+  }
+  return `The code has the colors in the row above. ${reasons.join(" ")}`;
+}
+
+/** Glazes the page in the colors of the code. */
+function paintPage(colors) {
   const { style } = document.documentElement;
   const [encode, decode] = seeds(colors);
   style.setProperty("--encode-seed", encode);
   style.setProperty("--decode-seed", decode);
-  style.setProperty("--grout", `rgb(${red} ${green} ${blue} / ${alpha / 255})`);
   const letters = document.querySelectorAll(".name span");
   letters.forEach((letter, index) => {
     const color = colors[Math.round((index * (colors.length - 1)) / (letters.length - 1))];
@@ -201,9 +285,9 @@ function line(text) {
 }
 
 function swatch(color) {
-  const tile = document.createElement("i");
-  tile.style.backgroundColor = color;
-  return tile;
+  const square = document.createElement("i");
+  square.style.backgroundColor = color;
+  return square;
 }
 
 /** Bytes that fit into the present code, for a text like the latest one. */
@@ -235,8 +319,17 @@ async function encode(text, bytes, settings) {
 /** Milliseconds that a code may take before the page says that it is being drawn. */
 const PATIENCE = 500;
 
-const refresh = latestOnly(async () => {
-  adjustProtection();
+/** Milliseconds after which a visitor should know that the page is still loading. */
+const LOADING_PATIENCE = 8000;
+const STILL_LOADING = $("encode-error").textContent;
+
+/** Says so if loading takes suspiciously long. It goes on, because the connection may be slow. */
+function watchLoading() {
+  setTimeout(() => encoding.isLoading && clearCode(STILL_LOADING, true, true), LOADING_PATIENCE);
+}
+
+const draw = latestOnly(async () => {
+  adjustErrorCorrection();
   const text = $("text").value;
   const bytes = utf8.encode(text).length;
   showReset();
@@ -258,7 +351,7 @@ const refresh = latestOnly(async () => {
     if (bytes === 0) clearCode("Type some text to get a code.", false);
     else showCode({ encodeTime, ...(await encoding.run("draw", { text })) });
   } catch (error) {
-    clearCode(error.message, true);
+    if (!error.isStopped) clearCode(error.message, true, error.canRetry);
   } finally {
     clearTimeout(slow);
     $("stage").classList.remove("is-slow");
@@ -266,24 +359,63 @@ const refresh = latestOnly(async () => {
   }
 });
 
-$("text").addEventListener("input", refresh);
+/** Draws the code again. The work is kept at once, also while the page is still loading. */
+function refresh() {
+  remember();
+  draw();
+}
+
+$("text").addEventListener("input", () => {
+  $("text-problem").textContent = "";
+  refresh();
+});
+$("retry").addEventListener("click", () => {
+  encoding.stop();
+  $("encode-error").textContent = "Loading…";
+  refresh();
+  fillMenus();
+  watchLoading();
+});
+addEventListener("online", () => $("retry").hidden || refresh());
 
 async function openText(file) {
   if (!file) return;
   if (file.size > MAX_TEXT_BYTES) {
-    clearCode(
-      `${file.name} has ${size(file.size)}, and the limit is ${size(MAX_TEXT_BYTES)}. Choose a shorter file.`,
-      true,
-    );
+    $("text-problem").textContent =
+      `${file.name} has ${size(file.size)}, and the limit is ${size(MAX_TEXT_BYTES)}. Choose a shorter file.`;
     return;
   }
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-    $("text").value = text;
-    refresh();
+    replaceText(text);
   } catch {
-    clearCode(`${file.name} is not a text file in UTF-8. Choose another file.`, true);
+    $("text-problem").textContent =
+      `${file.name} was not opened, because it is not a text file in UTF-8. Save it as UTF-8, or paste its text.`;
   }
+}
+
+/** Replaces the text like typing does, so that the undo of the browser brings the old one back. */
+function replaceText(text) {
+  const field = $("text");
+  field.focus();
+  field.select();
+  // Although this is deprecated, nothing else reaches the undo history. As HTML the text goes in at
+  // once, while `insertText` takes seconds for long ones, because it inserts line by line.
+  const normal = text.replace(/\r\n?/g, "\n");
+  const html = normal.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  // Otherwise Chrome looks for the direction of the text again after each line.
+  field.removeAttribute("dir");
+  document.execCommand("insertHTML", false, html);
+  field.dir = "auto";
+  if (field.value !== normal) {
+    // Not every browser takes HTML here.
+    field.select();
+    if (!document.execCommand("insertText", false, normal)) field.value = normal;
+  }
+  field.setSelectionRange(0, 0);
+  field.scrollTop = 0;
+  $("text-problem").textContent = "";
+  refresh();
 }
 
 onFile($("text-file"), openText);
@@ -313,11 +445,47 @@ $("copy-code").addEventListener("click", async () => {
     confirmCopy($("copy-code").querySelector("span"));
   } catch {
     $("encode-stats").textContent = "The browser did not allow copying. Download the PNG.";
+    announce($("encode-stats").textContent, true);
+  }
+});
+
+/** Whether to offer the menu that phones have for passing things on. */
+const canShare = "share" in navigator && matchMedia("(pointer: coarse)").matches;
+
+/** Opens the menu of the phone. People often close it again, which is not an error. */
+async function share(content, showProblem) {
+  try {
+    await navigator.share(content);
+  } catch (error) {
+    if (error.name !== "AbortError") showProblem("The browser did not allow sharing.");
+  }
+}
+
+$("enlarge").addEventListener("click", async () => {
+  try {
+    const data = await encoding.run("save", { format: "png" });
+    URL.revokeObjectURL($("poster-image").src);
+    $("poster-image").src = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+    $("poster").showModal();
+  } catch (error) {
+    clearCode(error.message, true);
+  }
+});
+
+$("share-code").hidden = !canShare;
+$("share-code").addEventListener("click", async () => {
+  const showProblem = (message) => ($("encode-stats").textContent = message);
+  try {
+    const data = await encoding.run("save", { format: "png" });
+    share({ files: [new File([data], "qoolr.png", { type: "image/png" })] }, showProblem);
+  } catch (error) {
+    showProblem(error.message);
   }
 });
 
 function confirmCopy(label) {
   label.textContent = "Copied";
+  announce("Copied", true);
   setTimeout(() => (label.textContent = "Copy"), 2000);
 }
 
@@ -362,24 +530,64 @@ $("add-color").addEventListener("click", () => {
 $("remove-color").addEventListener("click", () => {
   $("add-color").previousElementSibling.remove();
   showCustomColorButtons();
+  if ($("remove-color").disabled) $("add-color").focus();
   refresh();
 });
 
-async function chooseOutline() {
-  const name = $("outline").value;
-  $("outline-custom").hidden = name !== "custom";
+/** The last choice in the menu that could be loaded. */
+let lastShape = "";
+
+/** Names of the images that a reload of the page dropped, by their purpose, and whether the colors
+    came from the picture. */
+let dropped = {};
+
+/** The name of the image for `purpose`, or what to do if a reload dropped it. */
+function imageName(purpose) {
+  const [file] = $(`${purpose}-file`).files;
+  if (file) return file.name;
+  return dropped[purpose]
+    ? `Choose ${dropped[purpose]} again. Images are not kept when the page is reloaded.`
+    : "";
+}
+
+/** Shapes whose download failed. A stalled one would block another request for its address. */
+const failedShapes = new Set();
+
+/** The image of a built-in shape. Fails if there is none after a while. */
+async function loadShape(name) {
+  const signal = AbortSignal.timeout(LOADING_PATIENCE);
+  const address = `shapes/${name}.webp`;
+  const isRetry = failedShapes.has(name);
+  failedShapes.add(name);
+  const response = await fetch(isRetry ? `${address}?retry=${Date.now()}` : address, { signal });
+  if (!response.ok) throw new Error(response.statusText);
+  const image = await response.blob();
+  failedShapes.delete(name);
+  return image;
+}
+
+async function chooseShape() {
+  $("shape-problem").textContent = "";
+  const name = $("shape").value;
+  $("shape-custom").hidden = name !== "custom";
+  $("outline-field").hidden = !name;
+  $("shape-name").textContent = imageName("shape");
   if (name === "custom") {
-    images.outline = numbered($("outline-file").files[0]);
+    images.shape = numbered($("shape-file").files[0]);
   } else if (name) {
-    const response = await fetch(`outlines/${name}.webp`).catch(() => undefined);
-    if ($("outline").value !== name) return;
-    if (!response?.ok) {
-      $("outline").value = "";
-      clearCode("The outline could not be loaded. Check the connection and choose it again.", true);
+    const image = await loadShape(name).catch(() => undefined);
+    if ($("shape").value !== name) return;
+    if (!image) {
+      $("shape").value = lastShape;
+      $("shape-custom").hidden = lastShape !== "custom";
+      $("outline-field").hidden = !lastShape;
+      $("shape-problem").textContent =
+        "This shape could not be loaded. Check the connection and choose it again.";
       return;
     }
-    images.outline = numbered(await response.blob());
+    images.shape = numbered(image);
   }
+  lastShape = name;
   refresh();
 }
 
@@ -387,9 +595,14 @@ function choosePicture() {
   const role = $("picture").value;
   images.picture = numbered($("picture-file").files[0]);
   $("picture-custom").hidden = !role;
+  $("picture-name").textContent = imageName("picture");
   const isUsable = Boolean(role && images.picture);
   const fromPicture = $("color-mode").querySelector('[value="picture"]');
   fromPicture.disabled = !isUsable;
+  if (isUsable && dropped.hasColors) {
+    fromPicture.checked = true;
+    dropped.hasColors = false;
+  }
   if (!isUsable && fromPicture.checked) {
     $("color-mode").querySelector('[value="gradient"]').checked = true;
   }
@@ -398,29 +611,30 @@ function choosePicture() {
   refresh();
 }
 
-/** The chosen protection while a stronger one takes its place. */
-let replacedProtection;
+/** The chosen error correction while a higher one takes its place. */
+let replacedErrorCorrection;
 
-/** Raises a protection that is too weak for a picture built from the tiles, for as long as it is. */
-function adjustProtection() {
-  const menu = $("protection");
-  const level = replacedProtection ?? menu.value;
-  const isMosaic = $("picture").value === "mosaic" && images.picture;
+/** Raises error correction that is too low for a picture that the squares form, for as long as it is. */
+function adjustErrorCorrection() {
+  const menu = $("error-correction");
+  const level = replacedErrorCorrection ?? menu.value;
+  const isPicture = $("picture").value === "picture" && images.picture;
   const colors = chosen("color-mode") === "custom" ? customColors().length : Number(chosen("count"));
-  const needed = isMosaic ? mosaicProtection(level, colors) : level;
+  const needed = isPicture ? pictureErrorCorrection(level, colors) : level;
   const isRaised = needed !== level;
-  replacedProtection = isRaised ? level : undefined;
+  replacedErrorCorrection = isRaised ? level : undefined;
   if (menu.value !== needed) menu.value = needed;
   const name = (value) => menu.querySelector(`[value="${value}"]`).textContent.trim();
   const note = isRaised
-    ? `${name(level)} is too weak for a picture built from the tiles, so this is now ${name(needed)}.`
+    ? `${name(level)} is too low for a picture made of squares, so this is now ${name(needed)}.`
     : "";
   // Screen readers announce every change, even to the same text.
-  if ($("protection-raised").textContent !== note) $("protection-raised").textContent = note;
+  if ($("error-correction-raised").textContent !== note) $("error-correction-raised").textContent = note;
 }
 
-function showGroutColor() {
-  $("grout-color").hidden = $("grout").value !== "custom";
+/** Shows the color of the background and of the outline where it is the visitor's own. */
+function showOwnColors() {
+  for (const id of ["background", "outline"]) $(`${id}-color`).hidden = $(id).value !== "custom";
 }
 
 function showImagePixels() {
@@ -430,7 +644,7 @@ function showImagePixels() {
   range.style.setProperty("--fill", (range.value - range.min) / (range.max - range.min));
 }
 
-$("side").append(...SIDES.map((side) => new Option(`${side} × ${side} tiles`, side)));
+$("side").append(...SIDES.map((side) => new Option(`${side} × ${side} squares`, side)));
 FIRST_CUSTOM_COLORS.forEach(addColor);
 
 function hasDefault(control) {
@@ -449,58 +663,184 @@ function hasDefault(control) {
   }
 }
 
-/** Offers the reset only while there is something to reset. */
+/** Settings that can be written down, which images cannot. */
+const writable = () =>
+  [...$("settings-form").elements].filter(({ type, id, name }) => type !== "file" && (id || name));
+
+/** The settings as plain data, without the images. */
+function writtenSettings() {
+  const chosenOnes = writable().filter(({ type, checked }) => type !== "radio" || checked);
+  const values = Object.fromEntries(chosenOnes.map(({ id, name, value }) => [id || name, value]));
+  // The choice of the visitor, not the higher one that stands in for it.
+  if (replacedErrorCorrection) values["error-correction"] = replacedErrorCorrection;
+  return { colors: customColors(), values };
+}
+
+/** Keeps the text and the settings until the tab is closed, in case the page is reloaded. */
+function remember() {
+  const nameOf = (purpose) => $(`${purpose}-file`).files[0]?.name ?? dropped[purpose];
+  const names = {
+    shape: $("shape").value === "custom" ? nameOf("shape") : undefined,
+    picture: $("picture").value ? nameOf("picture") : undefined,
+    hasColors: chosen("color-mode") === "picture" || dropped.hasColors,
+  };
+  const work = { text: $("text").value, ...writtenSettings(), names };
+  try {
+    sessionStorage.setItem("qoolr-session", JSON.stringify(work));
+  } catch {
+    /* The work then lasts until the page is reloaded. */
+  }
+}
+
+/** Brings back the settings that were remembered, after the page did so for the text, and asks for the images, which it is without. */
+function recall() {
+  let work;
+  try {
+    work = JSON.parse(sessionStorage.getItem("qoolr-session"));
+  } catch {
+    /* Without storage there is nothing to bring back. */
+  }
+  // Without settings, the page was left before they could be written down.
+  if (!work?.values) return;
+  const { values, names } = work;
+  dropped = names;
+  if (!names.shape && values.shape === "custom") values.shape = "";
+  if (!names.picture) values.picture = "";
+  // On phones the settings are folded, which would hide that an image is missing.
+  if (values.shape === "custom" || values.picture) $("settings").open = true;
+  if (values["color-mode"] === "picture") values["color-mode"] = "gradient";
+  chooseSettings(work);
+}
+
+/** Puts settings from {@link writtenSettings} into the form. */
+function chooseSettings({ colors, values }) {
+  setCustomColors(colors);
+  for (const control of writable()) {
+    const value = values[control.id || control.name];
+    if (value === undefined) continue;
+    if (control.type === "radio") control.checked = control.value === value;
+    else control.value = value;
+  }
+}
+
+function setCustomColors(colors) {
+  $("custom-colors").querySelectorAll("input").forEach((input) => input.remove());
+  colors.forEach(addColor);
+}
+
+/** The settings and images before the latest reset, until another setting changes. */
+let beforeReset;
+
+/** The list that a file input has for `files`. */
+function fileList(files) {
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
+  return transfer.files;
+}
+
+/** Offers the reset only while there is something to reset, and then its undoing. */
 function showReset() {
   const areDefault =
     [...$("settings-form").elements].every(hasDefault) &&
     customColors().join() === FIRST_CUSTOM_COLORS.join();
-  $("reset-settings").disabled = areDefault;
+  const button = $("reset-settings");
+  if (!areDefault) beforeReset = undefined;
+  button.disabled = areDefault && !beforeReset;
+  button.textContent = beforeReset ? "Undo the reset" : "Reset settings";
+  button.dataset.tooltip = beforeReset
+    ? "Brings back the settings from before."
+    : "Returns every setting to its default. Your text stays.";
   describeControls();
 }
 
 $("reset-settings").addEventListener("click", () => {
+  if (beforeReset) {
+    const { files, names, ...settings } = beforeReset;
+    dropped = names;
+    beforeReset = undefined;
+    [$("shape-file").files, $("picture-file").files] = files.map(fileList);
+    // The colors of the picture can be chosen only while there is one.
+    $("color-mode").querySelector('[value="picture"]').disabled = false;
+    chooseSettings(settings);
+    showAllSettings();
+    return;
+  }
+  // The reset empties the lists of the inputs.
+  const files = [[...$("shape-file").files], [...$("picture-file").files]];
+  const settings = { ...writtenSettings(), files, names: dropped };
   // Resetting the form alone leaves the old choice on show in a closed menu.
   for (const option of $("settings-form").querySelectorAll("option[selected]")) option.selected = true;
   $("settings-form").reset();
-  replacedProtection = undefined;
-  $("custom-colors").querySelectorAll("input").forEach((input) => input.remove());
-  FIRST_CUSTOM_COLORS.forEach(addColor);
-  showCounts();
-  showGroutColor();
-  showImagePixels();
-  chooseOutline();
-  choosePicture();
+  replacedErrorCorrection = undefined;
+  countBeforeInks = undefined;
+  dropped = {};
+  setCustomColors(FIRST_CUSTOM_COLORS);
+  beforeReset = settings;
+  showAllSettings();
 });
+
+/** Brings the page in line with a form that was filled in at once. */
+function showAllSettings() {
+  showCounts();
+  showOwnColors();
+  showImagePixels();
+  chooseShape();
+  choosePicture();
+}
+
 $("settings").addEventListener("input", (event) => {
+  $("text-problem").textContent = "";
   switch (event.target.id || event.target.name) {
-    case "outline":
-    case "outline-file":
-      chooseOutline();
+    case "shape":
+    case "shape-file":
+      chooseShape();
       return;
     case "picture":
     case "picture-file":
       choosePicture();
       return;
     case "color-mode":
+      dropped.hasColors = false;
       showColorMode();
+      suggestCount();
       showCounts();
       break;
     case "gradient":
     case "color-set":
+      suggestCount();
       showCounts();
       break;
-    case "grout":
-      showGroutColor();
+    case "count":
+      countBeforeInks = undefined;
+      break;
+    case "background":
+    case "outline":
+      showOwnColors();
       break;
     case "image-pixels":
       showImagePixels();
       break;
-    case "protection":
-      replacedProtection = undefined;
+    case "error-correction":
+      replacedErrorCorrection = undefined;
       break;
   }
   refresh();
 });
+
+/** Number of colors that CMYK replaced, until the visitor chooses one. */
+let countBeforeInks;
+
+function usesInks() {
+  return chosen("color-mode") === "set" && $("color-set").value === "cmyk";
+}
+
+/** Switches to 4 colors for CMYK, and back when other colors are chosen. */
+function suggestCount() {
+  const count = usesInks() ? "4" : countBeforeInks;
+  if (!count) return;
+  countBeforeInks = usesInks() ? (countBeforeInks ?? chosen("count")) : undefined;
+  document.querySelector(`[name="count"][value="${count}"]`).checked = true;
+}
 
 /**
  * Hides the numbers of colors that the chosen palette does not come in. If the present one is among
@@ -521,11 +861,25 @@ function showCounts() {
   usable.reduce((a, b) => (steps(b) < steps(a) ? b : a)).checked = true;
 }
 
-/** Puts a few tiles of its colors next to every name in the palette menus. */
+/**
+ * Stores the page, so that later visits need no connection. This starts once everything has loaded,
+ * because it would compete for the connection.
+ */
+function workOffline() {
+  navigator.serviceWorker?.register("offline.js").catch(() => {
+    /* Then later visits need one. */
+  });
+}
+
+/** Puts a few squares of its colors next to every name in the palette menus. */
 async function fillMenus() {
-  const options = [...document.querySelectorAll(".swatched option")];
+  const options = [...document.querySelectorAll(".swatched option:not(:has(.swatches))")];
   const names = options.map((option) => option.value);
-  const samples = await encoding.run("samples", { names, count: MENU_SWATCHES });
+  const samples = await encoding.run("samples", { names, count: MENU_SWATCHES }).catch(() => {
+    // The names alone are enough, and the code shows the same error.
+    return names.map(() => []);
+  });
+  if (samples[0]?.length > 0) workOffline();
   options.forEach((option, index) => {
     if (samples[index].length === 0) return;
     const strip = document.createElement("span");
@@ -545,17 +899,17 @@ function illustrate(id, className, draw) {
   }
 }
 
-illustrate("outline", "silhouette", (image, name) => {
+illustrate("shape", "silhouette", (image, name) => {
   if (name === "custom") image.classList.add("own");
-  else if (name) image.style.setProperty("--image", `url("outlines/${name}.webp")`);
+  else if (name) image.style.setProperty("--image", `url("shapes/${name}.webp")`);
 });
-illustrate("grout", "chip", (chip, value) => {
+illustrate("background", "chip", (chip, value) => {
   if (value.startsWith("#")) chip.style.background = value;
   else chip.classList.add(value || "lightest");
 });
-illustrate("protection", "level", (level, _, index) => {
+illustrate("error-correction", "level", (level, _, index) => {
   level.append(...Array.from({ length: 4 }, () => document.createElement("i")));
-  for (const tile of [...level.children].slice(0, index + 1)) tile.className = "on";
+  for (const square of [...level.children].slice(0, index + 1)) square.className = "on";
 });
 
 /**
@@ -573,48 +927,113 @@ document.querySelectorAll("select:not(.swatched)").forEach(dressMenu);
 
 /* ---------- Decode ---------- */
 
-const read = latestOnly(async (file) => {
+/** Longest side of an image that the browser opens for the decoder. */
+const MAX_CONVERTED_PIXELS = 5000;
+
+/** Opens what only the browser can, such as SVG, AVIF, HEIC in Safari or a huge photo. */
+async function converted(image) {
+  await image.decode();
+  const { naturalWidth: width, naturalHeight: height } = image;
+  const scale = Math.min(1, MAX_CONVERTED_PIXELS / Math.max(width, height));
+  const canvas = new OffscreenCanvas(Math.ceil(width * scale), Math.ceil(height * scale));
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.convertToBlob();
+}
+
+/** Reads `file`, and returns it with the result, or a copy of `image` that took its place. */
+async function decode(file, image) {
+  try {
+    return [file, await decoding.run("decode", { file })];
+  } catch (error) {
+    if (error.canRetry || error.isStopped) throw error;
+    const copy = await converted(image).catch(async () => {
+      throw (await isHeic(file)) ? new Error(HEIC_PROBLEM) : error;
+    });
+    return [copy, await decoding.run("decode", { file: copy })];
+  }
+}
+
+/** Whether the content of `file` is a photo of an iPhone, whatever its name is. */
+async function isHeic(file) {
+  return /^ftyp(hei|hev|mif1|msf1)/.test(await file.slice(4, 12).text());
+}
+
+const HEIC_PROBLEM =
+  "This browser cannot open HEIC photos. Take a screenshot of the photo, or save it as JPEG.";
+
+/** Calls `warn` if the decoder is still loading after a while. */
+const watchDecoder = (warn) =>
+  setTimeout(() => decoding.isLoading && warn(), LOADING_PATIENCE);
+
+const read = latestOnly(async ({ file, image }) => {
   $("decode-error").hidden = true;
   $("texts").replaceChildren();
   $("decode-stats").textContent = "Reading…";
+  announceReading("Reading…");
   clearTrials();
+  const slow = watchDecoder(() => {
+    const message = "Still loading. The image is read as soon as that is done. If this takes much longer, check the connection and choose it again.";
+    $("decode-stats").textContent = message;
+    announceReading(message);
+  });
   try {
-    const reading = await decoding.run("decode", { file });
+    const [readable, reading] = await decode(file, image);
     showReading(reading);
     const count = reading.codes.length;
-    testable = count > 0 ? { ...numbered(file), count } : undefined;
+    testable = count > 0 ? { ...numbered(readable), count } : undefined;
     $("run-trials").disabled = !testable;
     describeControls();
   } catch (error) {
+    if (error.isStopped) return;
     $("photo").hidden = true;
     $("decode-stats").textContent = "";
     showProblems([error.message]);
+  } finally {
+    clearTimeout(slow);
   }
+  // The place of the result is settled once the image above has its size.
+  await image.decode().catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve));
+  reveal($("readout"));
 });
 
+/** Scrolls as little as possible to show `element`, or its beginning if it is too high. */
+function reveal(element) {
+  const { top, height } = element.getBoundingClientRect();
+  const block = top < 0 || height > innerHeight ? "start" : "nearest";
+  element.scrollIntoView({ block, behavior: isStill.matches ? "instant" : "smooth" });
+}
+
+/** Letters of a text that are enough to recognize it. */
+const EXCERPT = 60;
+
 function showReading(reading) {
-  const { width, height, codes, problems, unreadCorners, decodeTime } = reading;
+  const { width, height, codes, errors, unreadableCorners, decodeTime } = reading;
   const read = codes.map(({ corners }) => ({ corners, isRead: true }));
-  const unread = quads(unreadCorners).map((corners) => ({ corners, isRead: false }));
-  const count = read.length + unread.length;
-  $("photo").append(...places(width, height, [...read, ...unread]));
+  const unreadable = quads(unreadableCorners).map((corners) => ({ corners, isRead: false }));
+  const count = read.length + unreadable.length;
+  $("photo").append(...places(width, height, [...read, ...unreadable]));
   if (count === 0) {
     $("decode-stats").textContent = "";
     showProblems([
-      "No code was found in this image. Choose a sharp one with at least 2 pixels per tile.",
+      "No qoolr code was found in this image. Ordinary QR codes cannot be read here. If there is a qoolr code, choose a sharper image or one from closer.",
     ]);
     return;
   }
   const share = codes.length === count ? count : `${codes.length} of ${count}`;
-  $("decode-stats").textContent =
-    `${share} ${count === 1 ? "code" : "codes"} read in ${duration(decodeTime)}`;
+  const result = `${share} ${count === 1 ? "code" : "codes"} read`;
+  $("decode-stats").textContent = `${result} in ${duration(decodeTime)}`;
+  showProblems(errors);
+  const excerpt = [...(codes[0]?.text ?? "").slice(0, 2 * EXCERPT)].slice(0, EXCERPT).join("");
+  announceReading(excerpt ? `${result}: ${excerpt}` : result, true);
   $("texts").replaceChildren(
     ...codes.map((code, index) => codeBlock(code, count > 1 ? `Code ${index + 1}` : undefined)),
   );
-  showProblems(problems);
 }
 
 function showProblems(problems) {
+  // An alert says them at once, so that nothing older may follow.
+  if (problems.length > 0) announceReading("");
   $("decode-error").replaceChildren(...problems.map(line));
   $("decode-error").hidden = problems.length === 0;
 }
@@ -633,7 +1052,7 @@ function places(width, height, codes) {
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("aria-hidden", "true");
   const numbers = codes.map(({ corners, isRead }, index) => {
-    const name = isRead ? "read" : "unread";
+    const name = isRead ? "read" : "unreadable";
     const polygon = document.createElementNS(namespace, "polygon");
     polygon.setAttribute("points", corners.join(" "));
     polygon.setAttribute("class", name);
@@ -667,7 +1086,9 @@ function codeBlock({ text, fileName }, source) {
   }
   const content = document.createElement("pre");
   content.tabIndex = 0;
-  content.textContent = text;
+  content.dir = "auto";
+  const parts = linked(text);
+  content.append(...parts.map((part) => (part.url ? link(part.url, part.text, !part.isPlain) : part.text)));
   const row = document.createElement("div");
   row.className = "row";
   const copy = document.createElement("button");
@@ -689,9 +1110,43 @@ function codeBlock({ text, fileName }, source) {
   const length = document.createElement("span");
   length.className = "hint";
   length.textContent = size(utf8.encode(text).length);
-  row.append(copy, download, length);
+  // A code with a single address is most likely there for it.
+  const addresses = parts.filter(({ url }) => url);
+  if (addresses.length === 1) {
+    const [{ url }] = addresses;
+    const open = link(url, purpose(url));
+    open.className = "button";
+    row.append(open);
+  }
+  row.append(copy);
+  if (canShare) {
+    const pass = document.createElement("button");
+    pass.type = "button";
+    pass.textContent = "Share";
+    pass.addEventListener("click", () => share({ text }, (message) => showProblems([message])));
+    row.append(pass);
+  }
+  row.append(download, length);
   block.append(content, row);
   return block;
+}
+
+/** What a tap on the address does. */
+function purpose({ protocol, hostname, pathname }) {
+  if (protocol === "mailto:") return `Email ${pathname}`;
+  if (protocol === "tel:") return `Call ${pathname}`;
+  return `Open ${hostname}`;
+}
+
+/** Leads out of the page, which stays open. Names the site if `isUnclear` where that is. */
+function link(url, text, isUnclear = false) {
+  const anchor = document.createElement("a");
+  if (isUnclear) anchor.dataset.site = url.hostname;
+  anchor.href = url.href;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  anchor.textContent = text;
+  return anchor;
 }
 
 function note(text) {
@@ -704,13 +1159,20 @@ function note(text) {
 function openPhoto(file) {
   if (!file) return;
   stopCamera();
+  // Nobody waits for the last image anymore. This also tries again after the connection has stalled.
+  decoding.stop();
   const image = new Image();
   image.alt = "The chosen image";
   image.src = URL.createObjectURL(file);
-  image.addEventListener("load", () => URL.revokeObjectURL(image.src));
+  image.addEventListener("load", () => {
+    const { naturalWidth: width, naturalHeight: height } = image;
+    $("photo").style.setProperty("--ratio", width / height);
+    $("photo").style.setProperty("--width", `${width}px`);
+  });
   $("photo").replaceChildren(image);
   $("photo").hidden = false;
-  read(file);
+  // The decoder may still need the image after it has loaded.
+  read({ file, image }).then(() => URL.revokeObjectURL(image.src));
 }
 
 onFile($("photo-file"), openPhoto);
@@ -739,6 +1201,10 @@ const CAMERA_PROBLEMS = {
 };
 /** Milliseconds from one scan to the next, on average. More would only drain the battery. */
 const SCAN_INTERVAL = 100;
+/** Milliseconds without a result until a frame is searched as thoroughly as a photo. */
+const THOROUGH_INTERVAL = 1000;
+/** Searches these frames. It can take long, and meanwhile the quick scans go on. */
+const scrutinizing = new Engine(startWorker);
 const viewfinder = $("viewfinder");
 let isScanning = false;
 /** Counts the scans, so that what is left of a stopped one is ignored. */
@@ -758,18 +1224,49 @@ function stopCamera() {
   setScanning(false);
   turnOff(viewfinder.srcObject);
   viewfinder.srcObject = null;
+  scrutinizing.stop();
 }
 
 function turnOff(stream) {
   for (const track of stream?.getTracks() ?? []) track.stop();
 }
 
+/** Shows the picture of the camera together with the button that stops it. */
+function revealScanner() {
+  $("scanner").scrollIntoView({ block: "nearest" });
+  $("use-camera").scrollIntoView({ block: "nearest" });
+}
+
+/** Looks for codes in what the camera shows now. */
+async function scanFrame(engine, isQuick) {
+  const frame = await createImageBitmap(viewfinder);
+  return engine.run("scan", { frame, isQuick }, [frame]);
+}
+
+/** Searches a frame thoroughly now and then, which finds codes that are tilted a lot or damaged. */
+async function scrutinize(isOver, onSeen) {
+  while (!isOver()) {
+    await new Promise((resolve) => setTimeout(resolve, THOROUGH_INTERVAL));
+    if (isOver()) return;
+    // A second download would slow down the first.
+    if (decoding.isLoading) continue;
+    const { isSeen, photo } = await scanFrame(scrutinizing, false);
+    if (isOver()) return;
+    openPhoto(photo);
+    onSeen(isSeen);
+  }
+}
+
 /** Reads frames of the camera, one after another, until one shows a code. */
 async function scan() {
   setScanning(true);
+  revealScanner();
   const thisScan = lastScan;
   const isOver = () => thisScan !== lastScan;
   $("decode-error").hidden = true;
+  const slow = watchDecoder(() => {
+    if (!isOver()) $("scan-hint").textContent = "Still loading. Scanning starts as soon as that is done.";
+  });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -781,22 +1278,29 @@ async function scan() {
     viewfinder.classList.toggle("mirrored", track.getSettings().facingMode !== "environment");
     viewfinder.srcObject = stream;
     await viewfinder.play();
+    revealScanner();
+    let wasSeen = false;
+    scrutinize(isOver, (isSeen) => (wasSeen = isSeen)).catch(() => {
+      /* The quick scans go on, and report problems. */
+    });
     let due = performance.now();
     while (!isOver()) {
       await new Promise((resolve) => setTimeout(resolve, due - performance.now()));
       await new Promise((resolve) => viewfinder.requestVideoFrameCallback(resolve));
       // Counting from the due time makes up for the wait for a frame.
       due = Math.max(due + SCAN_INTERVAL, performance.now());
-      const frame = await createImageBitmap(viewfinder);
-      const { isSeen, photo } = await decoding.run("scan", { frame }, [frame]);
+      const { isSeen, photo } = await scanFrame(decoding, true);
       if (isOver()) return;
       openPhoto(photo);
-      $("scan-hint").textContent = isSeen ? "Hold still or move closer." : "Point the camera at a code.";
+      $("scan-hint").textContent = isSeen || wasSeen ? "Hold still or move closer." : "Point the camera straight at a qoolr code. QR codes do not work here.";
     }
   } catch (error) {
     if (isOver()) return;
     stopCamera();
     showProblems([CAMERA_PROBLEMS[error.name] ?? error.message]);
+    reveal($("readout"));
+  } finally {
+    clearTimeout(slow);
   }
 }
 
@@ -882,7 +1386,7 @@ function summary() {
   if (photos === 0) return [];
   const share = passed === photos ? "all" : `${passed} of`;
   const result = line(`Read in ${share} ${photos} ${photos === 1 ? "photo" : "photos"}`);
-  const advice = line("Stronger damage protection or fewer colors can help.");
+  const advice = line("More error correction or fewer colors can help.");
   return passed === photos ? [result] : [result, advice];
 }
 
@@ -955,9 +1459,9 @@ $("run-trials").addEventListener("click", ({ detail }) => {
 $("severities").addEventListener("change", () => {
   if ($("trials").hasChildNodes()) runTrials();
 });
-$("trial").addEventListener("click", ({ target }) => {
-  if (target === $("trial")) $("trial").close();
-});
+for (const dialog of [$("trial"), $("poster")]) {
+  dialog.addEventListener("click", ({ target }) => target === dialog && dialog.close());
+}
 
 /* ---------- Files ---------- */
 
@@ -997,12 +1501,8 @@ const wideScreen = matchMedia("(min-width: 48rem)");
 const showSettings = () => ($("settings").open = wideScreen.matches);
 wideScreen.addEventListener("change", showSettings);
 showSettings();
-showColorMode();
-showCounts();
-showImagePixels();
-refresh();
-fillMenus()
-  .catch(() => {
-    /* The names alone are enough, and the code shows the same error. */
-  })
-  .finally(() => document.querySelectorAll(".swatched").forEach(dressMenu));
+early.stop();
+recall();
+showAllSettings();
+watchLoading();
+fillMenus().finally(() => document.querySelectorAll(".swatched").forEach(dressMenu));

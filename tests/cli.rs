@@ -13,7 +13,7 @@ mod support;
 use qoolr::image::codecs::jpeg::JpegEncoder;
 use qoolr::image::imageops::replace;
 use qoolr::image::{ImageEncoder, Rgb, RgbImage};
-use qoolr::{QoolrConfig, Redundancy, SIDES, encode_image};
+use qoolr::{ErrorCorrection, QoolrConfig, SIDES, encode_image};
 use support::camera::{Camera, Rng, photograph};
 
 /// An empty directory for one test.
@@ -77,12 +77,12 @@ fn messages_pass_through_pipes() {
 fn every_lossless_format_and_style_reads_back() {
     let directory = directory("formats");
     for options in [
-        "-o a.png --palette viridis8 --shape fluid",
+        "-o a.png --palette viridis8 --square-style fluid",
         "-o a.webp --palette #14183c,#c8285a,#ff8c5a,#fff0dc --max-pixels 500",
-        "-o a.png --shape dots --margin-color #000000 --margin 3 --footprint 300",
-        "-o a.jpg --redundancy extreme --no-compression",
-        "-o a.png --mask heart --shape tiles --outline-color #c8285a --outline-width 0.5",
-        "-o a.webp --mask fa-cat --palette sunset --transparent",
+        "-o a.png --square-style dots --background #000000 --margin 3 --footprint 300",
+        "-o a.jpg --error-correction extreme --no-compression",
+        "-o a.png --shape heart --square-style rounded --outline-color #c8285a --outline-width 0.5",
+        "-o a.webp --shape fa-cat --palette sunset --transparent",
     ] {
         succeed(&directory, &format!("encode --text hello {options}"), b"");
         let file = options.split_whitespace().nth(1).expect("a file name");
@@ -94,8 +94,9 @@ fn every_lossless_format_and_style_reads_back() {
     succeed(&directory, "encode --text hello -o a.svg", b"");
     let svg = fs::read_to_string(directory.join("a.svg")).expect("written");
     assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
-    let text = succeed(&directory, "encode --text hello", b"");
-    assert!(text.starts_with(b"\x1b[38;2;"));
+    // Without a terminal, the default is an image too.
+    let image = succeed(&directory, "encode --text hello", b"");
+    assert_eq!(succeed(&directory, "decode -", &image), b"hello");
 }
 
 #[test]
@@ -105,13 +106,13 @@ fn pictures_are_loaded_from_files() {
         .save(directory.join("logo.png"))
         .expect("writable");
     let logo = "--logo logo.png --logo-position top-left --logo-percent 8";
-    let arguments = format!("encode -t hi {logo} --backdrop logo.png --backdrop-percent 20");
+    let arguments = format!("encode -t hi {logo} --watermark logo.png --watermark-percent 20");
     succeed(&directory, &format!("{arguments} -o a.png"), b"");
     assert_eq!(succeed(&directory, "decode a.png", b""), b"hi");
     succeed(&directory, &format!("{arguments} -o a.svg"), b"");
     let svg = fs::read_to_string(directory.join("a.svg")).expect("written");
     assert_eq!(svg.matches("<image ").count(), 2);
-    succeed(&directory, "encode -t hi --mask logo.png -o a.png", b"");
+    succeed(&directory, "encode -t hi --shape logo.png -o a.png", b"");
     assert_eq!(succeed(&directory, "decode a.png", b""), b"hi");
     let picture = "encode -t hi --picture logo.png --palette picture --picture-percent 30";
     succeed(&directory, &format!("{picture} -o a.png"), b"");
@@ -128,23 +129,23 @@ fn pictures_are_loaded_from_files() {
 }
 
 #[test]
-fn several_messages_get_numbered_files() {
+fn several_messages_do_not_go_into_one_file() {
     let directory = directory("several");
     for name in ["one", "two"] {
         succeed(&directory, &format!("encode -t {name} -o {name}.png"), b"");
     }
-    // Repeated photos of a symbol count once.
-    succeed(&directory, "decode one.png two.png one.png -o out.txt", b"");
-    let read = |name: &str| fs::read_to_string(directory.join(name)).expect("written");
-    assert_eq!(
-        (read("out_1.txt"), read("out_2.txt")),
-        ("one".into(), "two".into())
-    );
-    assert!(!directory.join("out_3.txt").exists());
-    assert_eq!(
-        succeed(&directory, "decode one.png two.png", b""),
-        b"one\ntwo\n"
-    );
+    // Repeated photos of a code count once.
+    succeed(&directory, "decode one.png one.png -o out.txt", b"");
+    let errors = fail(&directory, "decode one.png two.png -o out.txt", 1);
+    assert!(errors.contains("2 messages") && errors.contains("--directory"));
+    let names = fs::read_dir(&directory).expect("a directory").count();
+    assert_eq!(names, 3, "nothing but the images and the first message");
+    let read = fs::read_to_string(directory.join("out.txt")).expect("written");
+    assert_eq!(read, "one");
+    for output in ["", "-o -"] {
+        let errors = fail(&directory, &format!("decode one.png two.png {output}"), 1);
+        assert!(errors.contains("--directory") && errors.contains("--json"));
+    }
 }
 
 #[test]
@@ -154,6 +155,10 @@ fn files_keep_their_name_and_type() {
     let png = b"\x89PNG\r\n\x1a\n\0\xff";
     fs::write(directory.join("dot.png"), png).expect("writable");
     succeed(&directory, "encode dot.png -o code.png", b"");
+    let output = run(&directory, "decode code.png", b"");
+    assert_eq!(output.stdout, png);
+    let hint = String::from_utf8_lossy(&output.stderr);
+    assert!(hint.contains("a file named dot.png; use --directory"));
     let saved = |name: &str| fs::read(directory.join("saved").join(name)).ok();
     for copy in ["dot.png", "dot_1.png", "dot_2.png"] {
         assert_eq!(saved(copy), None);
@@ -189,6 +194,73 @@ fn names_that_cannot_be_stored_are_left_out() {
     assert_eq!(succeed(&directory, "decode code.png", b""), b"text");
 }
 
+#[test]
+fn photos_without_a_code_are_named_and_fail() {
+    let directory = directory("blank");
+    succeed(&directory, "encode --text fine -o fine.png", b"");
+    RgbImage::from_pixel(300, 200, Rgb([255; 3]))
+        .save(directory.join("blank.png"))
+        .expect("writable");
+    let output = run(&directory, "decode fine.png blank.png", b"");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.stdout, b"fine");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        errors.contains("blank.png") && !errors.contains("fine.png"),
+        "{errors}"
+    );
+    succeed(&directory, "decode --burst fine.png blank.png", b"");
+}
+
+#[test]
+fn an_input_is_not_replaced_by_its_code() {
+    let directory = directory("same");
+    fs::write(directory.join("a.png"), b"mine").expect("writable");
+    fail(&directory, "encode a.png -o ./a.png", 1);
+    assert_eq!(fs::read(directory.join("a.png")).expect("kept"), b"mine");
+    succeed(&directory, "encode -t hi -o b.png", b"");
+    let photo = fs::read(directory.join("b.png")).expect("written");
+    for arguments in [
+        "decode b.png -o b.png",
+        "encode -t hi --logo b.png -o b.png",
+        "encode -t hi --picture b.png -o ./b.png",
+    ] {
+        let errors = fail(&directory, arguments, 1);
+        assert!(errors.contains("is an input"), "{arguments}: {errors}");
+    }
+    assert_eq!(fs::read(directory.join("b.png")).expect("kept"), photo);
+}
+
+#[test]
+fn existing_files_are_replaced_without_leftovers() {
+    let directory = directory("replaced");
+    succeed(&directory, "encode -t new -o a.png", b"");
+    fs::write(directory.join("out.txt"), b"something longer").expect("writable");
+    succeed(&directory, "decode a.png -o out.txt", b"");
+    let read = fs::read_to_string(directory.join("out.txt")).expect("written");
+    assert_eq!(read, "new");
+    assert_eq!(fs::read_dir(&directory).expect("a directory").count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn files_in_read_only_folders_can_be_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = directory("read_only");
+    let folder = directory.join("folder");
+    fs::create_dir(&folder).expect("writable");
+    fs::write(folder.join("out.txt"), b"something longer").expect("writable");
+    succeed(&directory, "encode -t new -o a.png", b"");
+    let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode));
+    allow(0o555).expect("own folder");
+    let output = run(&directory, "decode a.png -o folder/out.txt", b"");
+    allow(0o755).expect("own folder");
+    assert!(output.status.success());
+    let read = fs::read(folder.join("out.txt")).expect("written");
+    assert_eq!(read, b"new");
+}
+
 /// A photo that is stored sideways, like those of phones.
 #[test]
 fn photos_from_phones_are_turned_upright() {
@@ -208,8 +280,7 @@ fn photos_from_phones_are_turned_upright() {
         .set_exif_metadata(exif.to_vec())
         .expect("supported by JPEG");
     encoder.encode_image(&photo).expect("a small image");
-    let arguments =
-        "encode -t hi --side-modules 148 --picture phone.jpg --picture-percent 90 -o code.png";
+    let arguments = "encode -t hi --side 148 --picture phone.jpg --picture-percent 90 -o code.png";
     succeed(&directory, arguments, b"");
     let code = qoolr::image::open(directory.join("code.png")).expect("an image");
     let small = code.thumbnail_exact(3, 3).into_rgb8();
@@ -223,7 +294,7 @@ fn photos_from_phones_are_turned_upright() {
 }
 
 #[test]
-fn json_describes_symbols_and_messages() {
+fn json_describes_codes_and_messages() {
     let directory = directory("json");
     succeed(
         &directory,
@@ -232,42 +303,59 @@ fn json_describes_symbols_and_messages() {
     );
     let output = succeed(&directory, "decode --json a.png", b"");
     let report: serde_json::Value = serde_json::from_slice(&output).expect("valid JSON");
-    let symbol = &report["photos"][0]["symbols"][0];
+    let code = &report["photos"][0]["codes"][0];
     assert_eq!(
-        (symbol["side_modules"].as_u64(), symbol["colors"].as_u64()),
+        (code["side"].as_u64(), code["colors"].as_u64()),
         (Some(22), Some(4))
     );
     assert_eq!(report["messages"][0]["text"], "hello");
+    assert_eq!(report["messages"][0].get("base64"), None);
+
+    let image = succeed(&directory, "encode -", b"\xff\0");
+    let report = succeed(&directory, "decode --json -", &image);
+    let report: serde_json::Value = serde_json::from_slice(&report).expect("valid JSON");
+    assert_eq!(report["messages"][0]["base64"], "/wA=");
 }
 
 #[test]
 fn failures_have_helpful_messages_and_codes() {
     let directory = directory("failures");
     fs::write(directory.join("big.txt"), message(4000)).expect("writable");
+    fs::write(directory.join("huge.txt"), Rng::new(1).bytes(200_000)).expect("writable");
     fs::write(directory.join("broken.png"), b"not an image").expect("writable");
     RgbImage::new(200, 200)
         .save(directory.join("black.png"))
         .expect("writable");
     for (arguments, code, hint) in [
-        (
-            "encode big.txt --side-modules 76 -o a.png",
-            1,
-            "more modules",
-        ),
-        ("encode -t a --side-modules 41 -o a.png", 1, "58 to 580"),
+        ("encode big.txt --side 76 -o a.png", 1, "more squares"),
+        ("encode -t a --side 41 -o a.png", 1, "58 to 580"),
         ("encode -t a -o a.xyz", 1, "a.xyz"),
         ("encode -t a -o a.gif", 1, ".png"),
-        ("encode -t a -o a.svg --transparent", 1, ".webp"),
         (
-            "encode -t a -o a.png --module-pixels 4000000000",
+            "encode -t a -o a.png --square-pixels 4000000000",
             1,
             "too large",
         ),
         ("encode -t a --palette viridis5", 2, "2, 4, 8 or 16"),
+        (
+            "encode -t a --palette virdis8",
+            2,
+            "mean viridis8? `qoolr pal",
+        ),
+        ("encode -t a --palette RBG", 2, "mean rgb?"),
+        ("encode -t a --palette q", 2, "colors; `qoolr palettes`"),
+        ("encode -t a --palette accent16", 2, "fewer colors"),
+        ("encode -t a --shape haert", 1, "mean heart? `qoolr icons`"),
+        ("encode -t a --shape qzqzqz", 1, "qzqzqz; `qoolr icons`"),
+        ("icons haert", 1, "mean heart?"),
+        ("palettes plsma", 1, "mean plasma?"),
+        ("encode -t a --shape gone.png", 1, "cannot read gone.png"),
+        ("encode huge.txt -o a.png", 1, "split"),
+        ("decode broken.png", 1, "PNG, JPEG or WebP"),
         ("encode -t a --palette picture", 1, "--picture"),
         ("encode missing.txt", 1, "missing.txt"),
         ("decode broken.png", 1, "broken.png"),
-        ("decode black.png", 3, "no symbol"),
+        ("decode black.png", 3, "no code"),
         ("decode", 2, "Usage"),
         ("decode black.png --json -o -", 1, "standard output"),
         (
@@ -284,9 +372,9 @@ fn failures_have_helpful_messages_and_codes() {
 #[test]
 fn unreadable_drawings_are_not_saved() {
     let directory = directory("unreadable");
-    let command = "encode --text thin --mask opencart -o thin.png --module-pixels";
+    let command = "encode --text thin --shape opencart -o thin.png --square-pixels";
     let errors = fail(&directory, &format!("{command} 1"), 1);
-    assert!(errors.contains("more pixels per module"), "{errors}");
+    assert!(errors.contains("more pixels per square"), "{errors}");
     assert!(!directory.join("thin.png").exists());
 }
 
@@ -298,8 +386,31 @@ fn icons_are_listed_by_name() {
     assert!(names.lines().any(|name| name == "heart"));
     assert!(names.lines().all(|name| name.contains("heart")));
     fail(&directory, "icons no-such-icon", 1);
-    let errors = fail(&directory, "encode -t hi --mask no-such-icon -o a.png", 1);
+    let errors = fail(&directory, "encode -t hi --shape no-such-icon -o a.png", 1);
     assert!(errors.contains("no icon named no-such-icon"), "{errors}");
+}
+
+#[test]
+fn palettes_are_listed_by_name() {
+    let directory = directory("palettes");
+    let names = succeed(&directory, "palettes viri", b"");
+    assert_eq!(names, b"viridis\n");
+    fail(&directory, "palettes no-such-palette", 1);
+}
+
+#[test]
+fn other_colors_than_listed_are_mentioned() {
+    let directory = directory("colors");
+    let warns = |colors: &str| {
+        let output = run(
+            &directory,
+            &format!("encode -t a --palette {colors} -o a.png"),
+            b"",
+        );
+        String::from_utf8_lossy(&output.stderr).contains("not exactly your colors")
+    };
+    assert!(warns("#000000,#ffffff,#ff0000"));
+    assert!(!warns("#14183c,#c8285a,#ff8c5a,#fff0dc"));
 }
 
 #[test]
@@ -309,15 +420,15 @@ fn capacity_lists_every_size() {
     assert_eq!(table.lines().count(), 2 + SIDES.len());
 }
 
-/// A good symbol to the left of one that mixes the modules of two messages.
+/// A good code to the left of one that mixes the squares of two messages.
 #[test]
-fn a_damaged_symbol_next_to_a_good_one_is_a_failure() {
+fn a_damaged_code_next_to_a_good_one_is_a_failure() {
     let directory = directory("damaged");
     let config = QoolrConfig::new()
-        .with_side_modules(94)
-        .with_redundancy(Redundancy::Low)
+        .with_side(94)
+        .with_error_correction(ErrorCorrection::Low)
         .with_compression(false)
-        .with_module_pixels(8);
+        .with_square_pixels(8);
     let [good, other] =
         [1, 2].map(|seed| encode_image(Rng::new(seed).bytes(2500), &config).expect("it fits"));
     let (width, height) = good.dimensions();
@@ -347,20 +458,20 @@ fn a_damaged_symbol_next_to_a_good_one_is_a_failure() {
 #[test]
 fn bursts_reveal_what_single_photos_do_not() {
     let directory = directory("burst");
-    let payload = Rng::new(30).bytes(2000);
+    let message = Rng::new(30).bytes(2000);
     let config = QoolrConfig::new()
-        .with_side_modules(112)
-        .with_redundancy(Redundancy::Low)
-        .with_module_pixels(8);
-    let symbol = encode_image(&payload, &config).expect("the message fits");
+        .with_side(112)
+        .with_error_correction(ErrorCorrection::Low)
+        .with_square_pixels(8);
+    let code = encode_image(&message, &config).expect("the message fits");
     for shot in 0..4 {
         let camera = Camera {
-            footprint: 1.42 * symbol.width() as f32 / 8.0,
+            footprint: 1.42 * code.width() as f32 / 8.0,
             rotation: 30.0 + shot as f32,
             seed: shot,
             ..Camera::default()
         };
-        let photo = photograph(&symbol, &camera);
+        let photo = photograph(&code, &camera);
         let file = directory.join(format!("{shot}.png"));
         photo.save(file).expect("the photo can be saved");
     }
@@ -369,7 +480,7 @@ fn bursts_reveal_what_single_photos_do_not() {
     let output = succeed(&directory, &format!("decode --burst {photos} -o out"), b"");
     assert!(output.is_empty());
     let read = fs::read(directory.join("out")).expect("the message was written");
-    assert_eq!(read, payload);
+    assert_eq!(read, message);
 }
 
 #[test]

@@ -3,8 +3,8 @@
 //! Each anchor is a place where two black and two white quadrants meet. A ring of 16
 //! samples around such a point goes bright, dark, bright, dark, which no edge, line or
 //! blob does, so crossings can be recognized at any rotation without knowing the
-//! symbol's size. Crossings that sit at regular steps along each other's edges are
-//! then grown into a lattice, so detection survives losing any part of the symbol.
+//! code's size. Crossings that sit at regular steps along each other's edges are
+//! then grown into a lattice, so detection survives losing any part of the code.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f32::consts::PI;
@@ -38,22 +38,22 @@ const fn ring(quarter: [(isize, isize); 4]) -> Ring {
     offsets
 }
 
-/// Detector scale: a sample ring and the module sizes, in pixels, it is tuned for.
+/// Detector scale: a sample ring and the square sizes, in pixels, it is tuned for.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Scale {
     ring: &'static Ring,
-    pub(crate) module_range: (f32, f32),
+    pub(crate) square_range: (f32, f32),
 }
 
 impl Scale {
-    /// Distances between neighboring anchors, in pixels, for symbols with the regular pitch and
+    /// Distances between neighboring anchors, in pixels, for codes with the regular pitch and
     /// for those with a smaller one.
     pub(crate) fn step_ranges(self) -> [(f32, f32); 2] {
-        // Steps along the longer side of stretched modules exceed those along the shorter one.
+        // Steps along the longer side of stretched squares exceed those along the shorter one.
         let range = |smallest: Pitch, largest: Pitch| {
             (
-                0.75 * self.module_range.0 * smallest.modules() as f32,
-                1.35 * self.module_range.1 * largest.modules() as f32,
+                0.75 * self.square_range.0 * smallest.squares() as f32,
+                1.35 * self.square_range.1 * largest.squares() as f32,
             )
         };
         let [smallest, _, largest, regular] = Pitch::ALL;
@@ -61,15 +61,15 @@ impl Scale {
     }
 }
 
-/// Both ring sizes; together they cover one octave of module sizes.
+/// Both ring sizes; together they cover one octave of square sizes.
 pub(crate) const SCALES: [Scale; 2] = [
     Scale {
         ring: &LARGE_RING,
-        module_range: (1.9, 3.7),
+        square_range: (1.9, 3.7),
     },
     Scale {
         ring: &SMALL_RING,
-        module_range: (1.3, 2.6),
+        square_range: (1.3, 2.6),
     },
 ];
 
@@ -94,19 +94,19 @@ const PEAK_BLOCK: usize = 32;
 /// Response below which a crossing is indistinguishable from noise.
 const MIN_RESPONSE: i16 = 40;
 /// The image is split into square regions of this many of the shortest lattice steps, each with
-/// its own quota. Regions smaller than any symbol keep busy backgrounds and larger symbols from
+/// its own quota. Regions smaller than any code keep busy backgrounds and larger codes from
 /// crowding out a small one, however large the image is.
 const REGION_STEPS: f32 = 2.0;
 /// Strongest crossings kept per region.
 const CROSSINGS_PER_REGION: usize = 100;
-/// Lattices returned per image, unless more symbols are wanted.
+/// Lattices returned per image, unless more codes are wanted.
 const MIN_LATTICE_LIMIT: usize = 256;
 /// Duplicates are dropped when there are this many times more lattices than returned.
 const CROWD: usize = 4;
 /// Anchors placed per image and scale before giving up. A dozen megapixels of noise take a
 /// sixth of this; it bounds the time for endlessly repetitive images.
 const MAX_EFFORT: usize = 1_000_000;
-/// Farthest lattice coordinate from a seed: the largest symbol, wherever the seed is.
+/// Farthest lattice coordinate from a seed: the largest code, wherever the seed is.
 pub(crate) const MAX_COORDINATE: i32 = MAX_TILES as i32 + 1;
 /// Range of lattice step lengths, relative to the seed's, that perspective can cause.
 const STEP_RATIO: std::ops::Range<f32> = 0.4..2.5;
@@ -162,10 +162,69 @@ const MIN_CORNER_AGREEMENT: f32 = 0.765;
 pub(crate) enum Growth {
     /// Step by step, along curved surfaces too.
     Steady,
+    /// The same, but from more seeds and with less regard to their strength.
+    Thorough,
     /// The same, but without lattices that may be chance.
     Strict,
     /// Across gaps, also without lattices that may be chance. Takes several times as long.
     Bridging,
+}
+
+/// How much evidence a lattice needs to grow.
+struct Limits {
+    /// Seeds per region of the photo.
+    seeds: usize,
+    /// Anchors placed per image and scale before giving up.
+    effort: usize,
+    /// Weakest crossing, relative to its seed, from which a lattice may grow.
+    strength: f32,
+    /// Allowed distance of the first few anchors after a corner from where they are predicted, as
+    /// a share of the lattice step.
+    continuation: f32,
+    /// The same for the anchors after them.
+    position: f32,
+    /// Largest typical irregularity, as a share of the lattice step.
+    irregularity: f32,
+    /// Fewest anchors that may be judged by their fit to a plane.
+    planar_anchors: usize,
+}
+
+/// Limits that rule out nearly all chance finds early.
+const STRICT_LIMITS: Limits = Limits {
+    seeds: 1,
+    effort: MAX_EFFORT,
+    strength: GROWTH_STRENGTH,
+    continuation: CONTINUATION_TOLERANCE,
+    position: POSITION_TOLERANCE,
+    irregularity: MAX_IRREGULARITY,
+    planar_anchors: MIN_PLANAR_ANCHORS,
+};
+
+/// Limits that also let through the few, imprecise anchors of a tiny code, seen from a steep
+/// angle and among touching tiles that look much like anchors and may be stronger. Images that need
+/// more effort than this are repetitive and hardly ever show another code.
+const LOOSE_LIMITS: Limits = Limits {
+    seeds: 8,
+    effort: 10_000,
+    strength: FILL_STRENGTH,
+    continuation: 0.2,
+    position: 0.2,
+    irregularity: 0.12,
+    planar_anchors: 8,
+};
+
+impl Growth {
+    fn limits(self) -> &'static Limits {
+        match self {
+            Self::Thorough => &LOOSE_LIMITS,
+            Self::Steady | Self::Strict | Self::Bridging => &STRICT_LIMITS,
+        }
+    }
+
+    /// True if small codes among dense clutter are wanted, although they look like chance.
+    fn keeps_chance(self) -> bool {
+        matches!(self, Self::Steady | Self::Thorough)
+    }
 }
 
 /// Grayscale image as rows of 8-bit luma. Continues the outermost pixels by [`PADDING`]
@@ -238,7 +297,7 @@ pub(crate) struct Crossing {
     strength: f32,
     /// Distance to the nearest edge of the photo.
     margin: f32,
-    /// True for the strongest crossing of each image region.
+    /// True for the strongest crossings of each image region.
     is_seed: bool,
 }
 
@@ -289,14 +348,15 @@ pub(crate) fn find_crossings(gray: &Gray, scale: Scale, finished: &[Quad]) -> Ve
 }
 
 /// Keeps the strongest of the `crossings` in every region of a photo with the given size, and
-/// marks the first of each as a seed. `least_step` is the shortest distance between anchors, in
-/// pixels.
+/// marks as many of each as `growth` needs as seeds. `least_step` is the shortest distance between
+/// anchors, in pixels.
 ///
 /// `crossings` must be sorted by strength.
 pub(crate) fn select_crossings(
     crossings: &[Crossing],
     least_step: f32,
     (width, height): (usize, usize),
+    growth: Growth,
 ) -> Vec<Crossing> {
     let (width, height) = (width as f32, height as f32);
     let region = REGION_STEPS * least_step;
@@ -311,7 +371,7 @@ pub(crate) fn select_crossings(
             let count = &mut counts[row * columns + column];
             *count += 1;
             (*count <= CROSSINGS_PER_REGION).then_some(Crossing {
-                is_seed: *count == 1,
+                is_seed: *count <= growth.limits().seeds,
                 ..*crossing
             })
         })
@@ -652,16 +712,16 @@ pub(crate) fn unit(vector: Point) -> Point {
 
 /// Grows lattices from the seeds among `crossings`, best supported first.
 ///
-/// `look` takes a first look at every new lattice. If it reads a symbol, that area is not
+/// `look` takes a first look at every new lattice. If it reads a code, that area is not
 /// searched any further, and the places of its neighbors on a sheet are tried next.
 ///
 /// # Arguments
 ///
 /// * `crossings` - Crossings of the photo, strongest first.
 /// * `step_range` - Shortest and longest distance between neighboring anchors, in pixels.
-/// * `max_symbols` - Number of symbols the caller is interested in.
+/// * `max_codes` - Number of codes the caller is interested in.
 /// * `growth` - How to get from one anchor to the next.
-/// * `look` - Reads the symbol on a lattice, if that is easy.
+/// * `look` - Reads the code on a lattice, if that is easy.
 ///
 /// # Returns
 ///
@@ -670,7 +730,7 @@ pub(crate) fn unit(vector: Point) -> Point {
 pub(crate) fn find_lattices<T: Send, H: Send + Sync>(
     crossings: &[Crossing],
     step_range: (f32, f32),
-    max_symbols: usize,
+    max_codes: usize,
     growth: Growth,
     look: impl Fn(&Lattice) -> Look<T, H> + Sync,
 ) -> (Vec<(Lattice, Option<H>)>, Vec<T>) {
@@ -688,11 +748,11 @@ pub(crate) fn find_lattices<T: Send, H: Send + Sync>(
     let neighborhood = Neighborhood::new(crossings, cell);
     let mut seeds = (0..crossings.len()).filter(|&index| crossings[index].is_seed);
     let mut hunt = Hunt::new(&neighborhood);
-    let limit = max_symbols.max(MIN_LATTICE_LIMIT);
+    let limit = max_codes.max(MIN_LATTICE_LIMIT);
     let mut results = Vec::new();
     let mut effort = 0;
     let mut batch_size = FIRST_BATCH;
-    while effort < MAX_EFFORT && results.len() < max_symbols {
+    while effort < growth.limits().effort && results.len() < max_codes {
         let mut new = std::mem::take(&mut hunt.predicted);
         if new.is_empty() {
             // Batches grow at a fixed pace, so the result does not depend on the thread count.
@@ -727,7 +787,7 @@ pub(crate) fn find_lattices<T: Send, H: Send + Sync>(
             };
             hunt.grown.push((candidate, hint));
         }
-        if results.len() < max_symbols {
+        if results.len() < max_codes {
             hunt.follow_up(known);
         }
         if hunt.grown.len() > limit.saturating_mul(CROWD) {
@@ -742,13 +802,13 @@ struct Hunt<'a, H> {
     neighborhood: &'a Neighborhood<'a>,
     /// Lattices and the hints from a first look at them.
     grown: Vec<(Candidate, Option<H>)>,
-    /// Crossings that belong to a lattice or lie inside a symbol that was read.
+    /// Crossings that belong to a lattice or lie inside a code that was read.
     covered: Vec<bool>,
-    /// Areas of the symbols that were read, and their sizes.
+    /// Areas of the codes that were read, and their sizes.
     areas: Vec<(Quad, Size)>,
     /// Lattices expected next to these, which are looked at before any others.
     predicted: Vec<Candidate>,
-    /// Crossings that lie inside a symbol that was read or were part of a prediction.
+    /// Crossings that lie inside a code that was read or were part of a prediction.
     tried: Vec<bool>,
 }
 
@@ -780,7 +840,7 @@ impl<'a, H> Hunt<'a, H> {
         new
     }
 
-    /// Covers the symbols in all areas from the one with index `first` on, and predicts their
+    /// Covers the codes in all areas from the one with index `first` on, and predicts their
     /// neighbors.
     fn follow_up(&mut self, first: usize) {
         for (area, _) in &self.areas[first..] {
@@ -792,7 +852,7 @@ impl<'a, H> Hunt<'a, H> {
         }
         for (area, size) in &self.areas[first..] {
             for candidate in beside(self.neighborhood, area, *size) {
-                // Lattices that mix up two symbols cover both, but do not count here.
+                // Lattices that mix up two codes cover both, but do not count here.
                 if candidate.is_new(&self.tried) {
                     candidate.cover(&mut self.tried);
                     self.predicted.push(candidate);
@@ -830,7 +890,7 @@ fn grow_batch(
         .with_min_len(SEED_GRAIN)
         .map(|seed| grow_from(neighborhood, seed, step_range, growth))
         .unzip();
-    // Several seeds of one symbol lead to the same lattice.
+    // Several seeds of one code lead to the same lattice.
     let mut different: Vec<Seedling> = Vec::new();
     for seedling in found.into_iter().flatten() {
         if !different.iter().any(|other| other.contains(&seedling)) {
@@ -845,15 +905,15 @@ fn grow_batch(
 
 /// What a first look at a lattice brought.
 pub(crate) enum Look<T, H> {
-    /// The area of a symbol, its size and what it says.
+    /// The area of a code, its size and what it says.
     Read { area: Quad, size: Size, result: T },
-    /// There is a symbol, but it takes more than a look to read it. The hint helps with that.
+    /// There is a code, but it takes more than a look to read it. The hint helps with that.
     Unread(H),
-    /// No symbol that is easy to find.
+    /// No code that is easy to find.
     Nothing,
 }
 
-/// A lattice that may belong to a symbol.
+/// A lattice that may belong to a code.
 struct Candidate {
     lattice: Lattice,
     members: Placed,
@@ -889,9 +949,9 @@ impl Candidate {
 }
 
 /// Sorts `candidates`, best first, and keeps up to `limit` that do not repeat a better one.
-/// Those with a hint very likely show a symbol, so they go before all others.
+/// Those with a hint very likely show a code, so they go before all others.
 ///
-/// Several seeds of one symbol lead to the same lattice. `crossings` is their number.
+/// Several seeds of one code lead to the same lattice. `crossings` is their number.
 fn keep_best<H>(candidates: &mut Vec<(Candidate, Option<H>)>, crossings: usize, limit: usize) {
     candidates.sort_by(|(a, a_hint), (b, b_hint)| {
         let by_hint = b_hint.is_some().cmp(&a_hint.is_some());
@@ -950,6 +1010,31 @@ impl Lattice {
         })
     }
 
+    /// The parts that could each be a compact code, if this lattice runs through several. One of
+    /// their nine anchors may be missing.
+    pub(crate) fn compact_parts(&self) -> impl Iterator<Item = Self> {
+        /// Lattice steps across a compact code.
+        const TILES: i32 = 2;
+        const LEAST: usize = 8;
+        let (left, top, right, bottom) = self.bounds();
+        let places = (left..=right - TILES)
+            .flat_map(move |column| (top..=bottom - TILES).map(move |row| (column, row)));
+        let is_larger = (right - left).max(bottom - top) > TILES;
+        let places = places.filter(move |_| is_larger);
+        places.filter_map(|(column, row)| {
+            let anchors = self
+                .anchors
+                .range((column, i32::MIN)..=(column + TILES, i32::MAX))
+                .filter(|((_, y), _)| (row..=row + TILES).contains(y))
+                .map(|(&place, &anchor)| (place, anchor))
+                .collect::<BTreeMap<_, _>>();
+            (anchors.len() >= LEAST).then(|| Self {
+                anchors,
+                ..self.clone()
+            })
+        })
+    }
+
     /// Lattice coordinate bounds as `(min column, min row, max column, max row)`.
     pub(crate) fn bounds(&self) -> (i32, i32, i32, i32) {
         bounds(self.anchors.keys())
@@ -963,7 +1048,7 @@ impl Lattice {
         before - self.anchors.len()
     }
 
-    /// True if there are enough anchors for a symbol.
+    /// True if there are enough anchors for a code.
     pub(crate) fn is_credible(&self) -> bool {
         self.anchors.len() >= MIN_ANCHORS
     }
@@ -1074,7 +1159,7 @@ impl Seedling {
     }
 }
 
-/// Lattices where the eight neighbors of a symbol with this `area` would be on a sheet, if most
+/// Lattices where the eight neighbors of a code with this `area` would be on a sheet, if most
 /// of their anchors are there.
 fn beside(neighborhood: &Neighborhood, area: &Quad, size: Size) -> Vec<Candidate> {
     let tiles = size.tiles;
@@ -1083,7 +1168,7 @@ fn beside(neighborhood: &Neighborhood, area: &Quad, size: Size) -> Vec<Candidate
     let Some(plane) = Homography::fit(&pairs) else {
         return Vec::new();
     };
-    let pitch = (size.side() + SHEET_GAP) as f32 / size.pitch.modules() as f32;
+    let pitch = (size.side() + SHEET_GAP) as f32 / size.pitch.squares() as f32;
     let eligible = neighborhood.crossings.len();
     let last = tiles as i32;
     let lattices = nodes_around((0, 0), 1)
@@ -1102,17 +1187,17 @@ fn beside(neighborhood: &Neighborhood, area: &Quad, size: Size) -> Vec<Candidate
     lattices
         .filter(|placed| 2 * placed.len() > (tiles + 1).pow(2))
         .filter_map(|placed| {
-            let regularity = regularity(neighborhood, &placed)?;
+            let regularity = regularity(neighborhood, &placed, &STRICT_LIMITS)?;
             let surface = fit_surface(neighborhood, &placed)?;
             Some(Candidate::new(neighborhood, surface, placed, regularity))
         })
         .collect()
 }
 
-/// Corners of a symbol in lattice coordinates, clockwise from the top left.
+/// Corners of a code in lattice coordinates, clockwise from the top left.
 fn corners(size: Size) -> [Point; 4] {
     // Distance of the outermost anchors from the edge.
-    let margin = 0.5 * ANCHOR as f32 / size.pitch.modules() as f32;
+    let margin = 0.5 * ANCHOR as f32 / size.pitch.squares() as f32;
     let (start, end) = (-margin, size.tiles as f32 + margin);
     [(start, start), (end, start), (end, end), (start, end)].map(|(x, y)| Point::new(x, y))
 }
@@ -1134,7 +1219,7 @@ fn grow_from(
 ) -> (usize, Option<Seedling>) {
     let crossings = neighborhood.crossings;
     let origin = &crossings[seed];
-    let eligible = neighborhood.at_least(GROWTH_STRENGTH, seed);
+    let eligible = neighborhood.at_least(growth.limits().strength, seed);
     let mut near = neighborhood
         .within(origin.position, step_range.1)
         .filter(|&(offset, index)| {
@@ -1164,7 +1249,8 @@ fn grow_from(
     corners.sort_by_key(|&(u, v)| (u.max(v), u.min(v)));
     corners.truncate(GROWTHS_PER_SEED);
     if growth != Growth::Bridging {
-        corners.retain(|&corner| continues(neighborhood, seed, corner, eligible));
+        corners
+            .retain(|&corner| continues(neighborhood, seed, corner, (eligible, growth.limits())));
     }
     let mut effort = 0;
     let mut lattices: Vec<Placed> = Vec::new();
@@ -1180,7 +1266,9 @@ fn grow_from(
             continue;
         }
         let placed = match growth {
-            Growth::Steady | Growth::Strict => grow(neighborhood, [seed, u, v], eligible),
+            Growth::Steady | Growth::Thorough | Growth::Strict => {
+                grow(neighborhood, [seed, u, v], (eligible, growth.limits()))
+            }
             Growth::Bridging => bridge(neighborhood, [seed, u, v], eligible),
         };
         effort += placed.len();
@@ -1189,8 +1277,10 @@ fn grow_from(
     let best = lattices
         .into_iter()
         .filter(|placed| match growth {
-            Growth::Steady | Growth::Strict => {
-                placed.len() >= MIN_ANCHORS && irregularity(neighborhood, placed) < MAX_IRREGULARITY
+            Growth::Steady | Growth::Thorough | Growth::Strict => {
+                placed.len() >= MIN_ANCHORS
+                    && irregularity(neighborhood, placed, growth.limits())
+                        < growth.limits().irregularity
             }
             Growth::Bridging => placed.len() >= MIN_BRIDGED,
         })
@@ -1205,7 +1295,7 @@ fn continues(
     neighborhood: &Neighborhood,
     seed: usize,
     (right, below): (usize, usize),
-    eligible: usize,
+    (eligible, limits): (usize, &Limits),
 ) -> bool {
     /// Nodes looked at, by column and row.
     const NODES: [(f32, f32); 6] = [
@@ -1218,19 +1308,43 @@ fn continues(
     ];
     /// Fewest that must be anchors.
     const FOUND: usize = 3;
-    /// The rest of a compact symbol whose middle anchor is hidden by a logo. All must be anchors.
-    const RING: [(f32, f32); 5] = [(2.0, 0.0), (0.0, 2.0), (2.0, 2.0), (2.0, 1.0), (1.0, 2.0)];
     let position = |index: usize| neighborhood.crossings[index].position;
     let origin = position(seed);
     let axes = (position(right).minus(origin), position(below).minus(origin));
     let is_anchor = |&(column, row): &(f32, f32)| {
         let offset = axes.0.scaled(column).plus(axes.1.scaled(row));
         neighborhood
-            .anchor_near(origin.plus(offset), axes, CONTINUATION_TOLERANCE, eligible)
+            .anchor_near(origin.plus(offset), axes, limits.continuation, eligible)
             .is_some()
     };
     let found = NODES.iter().filter(|node| is_anchor(node));
-    found.take(FOUND).count() == FOUND || RING.iter().all(is_anchor)
+    found.take(FOUND).count() == FOUND
+        || surrounds(neighborhood, axes, (right, below), (eligible, limits))
+}
+
+/// Whether a corner with these `axes` belongs to the ring of a compact code whose middle anchor
+/// is hidden by a logo.
+///
+/// Follows the ring from `right` and from `below`, anchor by anchor to allow for perspective. Both
+/// ways must lead to the opposite corner.
+fn surrounds(
+    neighborhood: &Neighborhood,
+    axes: (Point, Point),
+    (right, below): (usize, usize),
+    (eligible, limits): (usize, &Limits),
+) -> bool {
+    let position = |index: usize| neighborhood.crossings[index].position;
+    let anchor_after = |from: usize, step: Point| {
+        let predicted = position(from).plus(step);
+        neighborhood.anchor_near(predicted, axes, limits.position, eligible)
+    };
+    let opposite = |first: usize, ahead: Point, aside: Point| {
+        let corner = anchor_after(first, ahead)?;
+        let middle = anchor_after(corner, aside)?;
+        anchor_after(middle, position(middle).minus(position(corner)))
+    };
+    let end = opposite(right, axes.0, axes.1);
+    end.is_some() && end == opposite(below, axes.1, axes.0)
 }
 
 /// Strength of the `placed` crossings, less where they do not point along the lattice.
@@ -1257,7 +1371,11 @@ fn support(crossings: &[Crossing], placed: &Placed) -> f32 {
 
 /// Extends a corner of three crossings anchor by anchor.
 #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
-fn grow(neighborhood: &Neighborhood, [seed, right, below]: [usize; 3], eligible: usize) -> Placed {
+fn grow(
+    neighborhood: &Neighborhood,
+    [seed, right, below]: [usize; 3],
+    (eligible, limits): (usize, &Limits),
+) -> Placed {
     let position = |index: usize| neighborhood.crossings[index].position;
     let seed_axes = (
         position(right).minus(position(seed)),
@@ -1270,7 +1388,7 @@ fn grow(neighborhood: &Neighborhood, [seed, right, below]: [usize; 3], eligible:
     while let Some(key) = frontier.pop_front() {
         // Dense backgrounds would otherwise grow huge lattices of no use.
         if placed.len() >= checkpoint {
-            if irregularity(neighborhood, &placed) >= MAX_IRREGULARITY {
+            if irregularity(neighborhood, &placed, limits) >= MAX_IRREGULARITY {
                 break;
             }
             checkpoint *= 2;
@@ -1323,7 +1441,7 @@ fn grow(neighborhood: &Neighborhood, [seed, right, below]: [usize; 3], eligible:
                 && STEP_RATIO.contains(&(axes.1.length() / seed_axes.1.length()));
             if is_steady
                 && let Some(found) =
-                    neighborhood.anchor_near(from.plus(step), axes, POSITION_TOLERANCE, eligible)
+                    neighborhood.anchor_near(from.plus(step), axes, limits.position, eligible)
                 && used.insert(found)
             {
                 placed.insert(target, found);
@@ -1456,13 +1574,12 @@ fn refine(
     if placed.len() < MIN_ANCHORS {
         return None;
     }
-    // Chance lattices are larger than small symbols, but less regular.
-    let regularity = regularity(neighborhood, &placed)?;
+    // Chance lattices are larger than small codes, but less regular.
+    let regularity = regularity(neighborhood, &placed, growth.limits())?;
     if placed.len() < before {
         surface = fit_surface(neighborhood, &placed)?;
     }
-    // Small symbols among dense clutter look like chance too, so the first search keeps all.
-    if growth != Growth::Steady
+    if !growth.keeps_chance()
         && surprise(neighborhood, &placed, &surface.plane, eligible) < MIN_SURPRISE
     {
         return None;
@@ -1522,8 +1639,8 @@ fn chance_share(neighborhood: &Neighborhood, placed: &Placed, radius: f32, eligi
 }
 
 /// How regular a lattice is, up to one, or `None` if it must be a coincidence.
-fn regularity(neighborhood: &Neighborhood, placed: &Placed) -> Option<f32> {
-    let regularity = 1.0 - irregularity(neighborhood, placed) / MAX_IRREGULARITY;
+fn regularity(neighborhood: &Neighborhood, placed: &Placed, limits: &Limits) -> Option<f32> {
+    let regularity = 1.0 - irregularity(neighborhood, placed, limits) / limits.irregularity;
     (regularity > 0.0).then_some(regularity)
 }
 
@@ -1560,13 +1677,13 @@ fn fit_surface(neighborhood: &Neighborhood, placed: &Placed) -> Option<Lattice> 
 
 /// Removes anchors that fit much worse than the rest or are out of reach of any other.
 ///
-/// Chance alignments beyond the symbol's edge would otherwise make it look larger.
+/// Chance alignments beyond the code's edge would otherwise make it look larger.
 fn drop_strays(placed: &mut Placed, growth: Growth, error: impl Fn((i32, i32), usize) -> f32) {
     let errors = placed.iter().map(|(&key, &index)| error(key, index));
     let typical = median(errors.collect());
     placed.retain(|&key, &mut index| error(key, index) <= 4.0 * typical + 0.5);
     let is_connected = |key: (i32, i32)| match growth {
-        Growth::Steady | Growth::Strict => {
+        Growth::Steady | Growth::Thorough | Growth::Strict => {
             let (column, row) = key;
             NEXT_NODES
                 .iter()
@@ -1603,7 +1720,7 @@ pub(crate) fn bounds<'a>(keys: impl Iterator<Item = &'a (i32, i32)>) -> (i32, i3
 ///
 /// Steps on opposite sides of a cell agree on any smoothly bent surface. A lattice may
 /// instead fit a plane, which tells more if its crossings are imprecise.
-fn irregularity(neighborhood: &Neighborhood, placed: &Placed) -> f32 {
+fn irregularity(neighborhood: &Neighborhood, placed: &Placed, limits: &Limits) -> f32 {
     let at = |column: i32, row: i32| {
         let index = *placed.get(&(column, row))?;
         Some(neighborhood.crossings[index].position)
@@ -1624,7 +1741,7 @@ fn irregularity(neighborhood: &Neighborhood, placed: &Placed) -> f32 {
     // An L-shaped lattice has no complete cells.
     let has_cells = !twists.is_empty();
     let twist = median(twists);
-    if has_cells && (twist < MAX_IRREGULARITY || placed.len() < MIN_PLANAR_ANCHORS) {
+    if has_cells && (twist < MAX_IRREGULARITY || placed.len() < limits.planar_anchors) {
         return twist;
     }
     let pairs = placed_pairs(neighborhood, placed);
@@ -1636,12 +1753,17 @@ fn irregularity(neighborhood: &Neighborhood, placed: &Placed) -> f32 {
     })
 }
 
-/// All lattices of a photo with one symbol.
+/// All lattices of a photo with one code.
 #[cfg(test)]
 pub(crate) fn lattices_in(gray: &Gray, scale: Scale) -> Vec<Lattice> {
     let crossings = find_crossings(gray, scale, &[]);
     let [steps, _] = scale.step_ranges();
-    let crossings = select_crossings(&crossings, steps.0, (gray.width, gray.height));
+    let crossings = select_crossings(
+        &crossings,
+        steps.0,
+        (gray.width, gray.height),
+        Growth::Steady,
+    );
     let nothing = |_: &Lattice| Look::<(), ()>::Nothing;
     let (lattices, _) = find_lattices(&crossings, steps, 1, Growth::Steady, nothing);
     lattices.into_iter().map(|(lattice, _)| lattice).collect()
@@ -1907,7 +2029,7 @@ mod tests {
     /// Lattice step on the sheets below.
     const STEP: f32 = 45.0;
 
-    /// The anchors of a symbol whose top left anchor lies at `first` on a slightly turned sheet,
+    /// The anchors of a code whose top left anchor lies at `first` on a slightly turned sheet,
     /// and its area.
     fn part(tiles: usize, first: Point) -> (Vec<Crossing>, Quad) {
         let turned = |x: f32, y: f32| {
@@ -1916,7 +2038,7 @@ mod tests {
         };
         let place = |x: f32, y: f32| turned(first.x + STEP * x, first.y + STEP * y);
         let anchors = scene(tiles + 1, place).into_iter();
-        let margin = 0.5 * ANCHOR as f32 / Pitch::REGULAR.modules() as f32;
+        let margin = 0.5 * ANCHOR as f32 / Pitch::REGULAR.squares() as f32;
         let (start, end) = (-margin, tiles as f32 + margin);
         let corners = [(start, start), (end, start), (end, end), (start, end)];
         (
@@ -1925,9 +2047,9 @@ mod tests {
         )
     }
 
-    /// Distance between the first anchors of neighboring symbols with that many `tiles`.
+    /// Distance between the first anchors of neighboring codes with that many `tiles`.
     fn pitch(tiles: usize) -> f32 {
-        (Size::regular(tiles).side() + SHEET_GAP) as f32 / Pitch::REGULAR.modules() as f32 * STEP
+        (Size::regular(tiles).side() + SHEET_GAP) as f32 / Pitch::REGULAR.squares() as f32 * STEP
     }
 
     fn holds(area: &Quad, lattice: &Lattice) -> bool {
@@ -1958,9 +2080,9 @@ mod tests {
         for crossing in &mut crossings[parts[0].0.len()..] {
             crossing.is_seed = false;
         }
-        let search = |max_symbols: usize| {
+        let search = |max_codes: usize| {
             let (_, mut results) =
-                find_lattices(&crossings, STEPS, max_symbols, Growth::Steady, |lattice| {
+                find_lattices(&crossings, STEPS, max_codes, Growth::Steady, |lattice| {
                     let index = parts.iter().position(|(_, area)| holds(area, lattice));
                     index.map_or(Look::<_, ()>::Nothing, |index| Look::Read {
                         area: parts[index].1,
@@ -1976,7 +2098,7 @@ mod tests {
     }
 
     #[test]
-    fn wrong_predictions_do_not_hide_larger_symbols() {
+    fn wrong_predictions_do_not_hide_larger_codes() {
         let (small, area) = part(4, Point::default());
         let (large, _) = part(6, Point::new(pitch(4), 0.0));
         let count = large.len();
@@ -2069,10 +2191,12 @@ mod tests {
     #[test]
     fn regions_keep_their_strongest_crossings() {
         let crowd = plain((0..2000).map(|index| (index as f32 * 0.01, 5.0)));
-        let kept = select_crossings(&crowd, STEPS.0, (20, 20));
-        assert_eq!(kept.len(), CROSSINGS_PER_REGION.min(2000));
-        let seeds = kept.iter().filter(|crossing| crossing.is_seed);
-        assert_eq!(seeds.collect::<Vec<_>>(), [&kept[0]]);
+        for (growth, seeds) in [(Growth::Steady, 1), (Growth::Thorough, 8)] {
+            let kept = select_crossings(&crowd, STEPS.0, (20, 20), growth);
+            assert_eq!(kept.len(), CROSSINGS_PER_REGION.min(2000));
+            assert!(kept[..seeds].iter().all(|crossing| crossing.is_seed));
+            assert!(!kept[seeds..].iter().any(|crossing| crossing.is_seed));
+        }
     }
 
     #[test]

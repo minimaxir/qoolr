@@ -1,4 +1,4 @@
-//! Photo to payload.
+//! Photo to message.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -7,6 +7,7 @@ use crate::parallel::prelude::*;
 use image::{DynamicImage, RgbImage};
 
 use crate::burst::{Sighting, Unread, read_together};
+use crate::cover::{Cover, erase_cover};
 use crate::detect::{
     Crossing, Growth, Lattice, Look, SCALES, find_crossings, find_lattices, select_crossings,
 };
@@ -19,16 +20,16 @@ use crate::glance;
 use crate::layout::{Format, Size};
 use crate::ldpc::LdpcDecoder;
 use crate::linear::certainty;
-use crate::locate::{Placement, Reading, readings, whole_symbols};
-use crate::message::Message;
+use crate::locate::{Placement, Reading, readings, whole_codes};
 use crate::pyramid::{doubled, halvings, luma, smoothed};
 use crate::rescue::{Candidate, Rescue, enlarged, is_searchable};
 use crate::sample::{Field, hide_plain_areas};
 use crate::shade::surroundings;
 use crate::tables::FormatTables;
 use crate::trust::discount;
+use crate::unpacked::Unpacked;
 
-/// Damaged symbols on one lattice after which the rest of it is given up.
+/// Damaged codes on one lattice after which the rest of it is given up.
 const MAX_FAILURES: usize = 8;
 /// Rounds of re-reading the photo with help from the error correction.
 const MAX_ROUNDS: usize = 32;
@@ -37,7 +38,7 @@ const PATIENCE: usize = 3;
 /// The same for a second attempt that expects many wrong colors. Finding out which ones takes
 /// some rounds before the error correction makes any progress.
 const SKEPTIC_PATIENCE: usize = 10;
-/// Largest share of violated parity checks, by round, from which a symbol was ever read: a
+/// Largest share of violated parity checks, by round, from which a code was ever read: a
 /// limit for late rounds, and an allowance for the first one that shrinks by a constant
 /// factor. All with a margin of a quarter.
 const HOPELESS: (f32, f32, f32) = (0.1, 0.8, 0.75);
@@ -45,16 +46,16 @@ const HOPELESS: (f32, f32, f32) = (0.1, 0.8, 0.75);
 const ITERATIONS_PER_ROUND: usize = 12;
 /// Largest share of violated parity checks after which a glance goes on correcting errors.
 const NEARLY_READ: f32 = 0.04;
-/// Lattices read at the same time when a single symbol is wanted.
+/// Lattices read at the same time when a single code is wanted.
 const SINGLE_BATCH: usize = 8;
-/// Evidence, in nats, that confirms a symbol. Thousands of lattices with hundreds of
+/// Evidence, in nats, that confirms a code. Thousands of lattices with hundreds of
 /// readings each may be compared, and chance must not confirm any.
 const MIN_EVIDENCE: f32 = 20.0;
-/// The same for compact symbols, whose few pilots prove less. Hardly any lattice shows exactly
+/// The same for compact codes, whose few pilots prove less. Hardly any lattice shows exactly
 /// their nine anchors by chance.
 const MIN_COMPACT_EVIDENCE: f32 = 8.0;
 
-/// Evidence, in nats, from which on another search for an unreadable symbol would only find it
+/// Evidence, in nats, from which on another search for an unreadable code would only find it
 /// at the same place.
 const CERTAIN: f32 = 100.0;
 /// Evidence, in nats, by which a reading must exceed one that failed at the same place.
@@ -63,23 +64,23 @@ const MIN_IMPROVEMENT: f32 = 5.0;
 /// Pixels of the largest image that is smoothed or in which gaps between anchors are bridged.
 const MAX_SMOOTHED_PIXELS: usize = 1 << 19;
 
-/// Corners of a symbol in photo pixels, clockwise from the symbol's own top left.
+/// Corners of a code in photo pixels, clockwise from the code's own top left.
 pub type Corners = [(f32, f32); 4];
 
 /// Limits for reading images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
 pub struct DecodeOptions {
-    max_symbols: usize,
+    max_codes: usize,
     max_message_bytes: usize,
     is_quick: bool,
 }
 
 impl Default for DecodeOptions {
-    /// Up to 256 symbols and messages of up to 64 MiB.
+    /// Up to 256 codes and messages of up to 64 MiB.
     fn default() -> Self {
         Self {
-            max_symbols: 256,
+            max_codes: 256,
             max_message_bytes: 64 << 20,
             is_quick: false,
         }
@@ -92,15 +93,15 @@ impl DecodeOptions {
         Self::default()
     }
 
-    /// Stops the search once this many symbols were read.
-    pub fn with_max_symbols(mut self, count: usize) -> Self {
-        self.max_symbols = count;
+    /// Stops the search once this many codes were read.
+    pub fn with_max_codes(mut self, count: usize) -> Self {
+        self.max_codes = count;
         self
     }
 
     /// Refuses messages that decompress to more than `bytes` bytes.
     ///
-    /// Decompression takes seconds of processor time per megabyte. A hostile symbol can claim
+    /// Decompression takes seconds of processor time per megabyte. A hostile code can claim
     /// up to 128 KiB plus 64 times its own size, so a service that reads photos of strangers
     /// should set this to the longest message it expects.
     pub fn with_max_message_bytes(mut self, bytes: usize) -> Self {
@@ -108,9 +109,9 @@ impl DecodeOptions {
         self
     }
 
-    /// Skips the slow searches for symbols that are tiny, blurred or mostly destroyed.
+    /// Skips the slow searches for codes that are tiny, blurred or mostly destroyed.
     ///
-    /// This suits the frames of a live camera: most show no symbol, which otherwise takes the
+    /// This suits the frames of a live camera: most show no code, which otherwise takes the
     /// longest to find out, and the next frame may be better.
     ///
     /// # Examples
@@ -120,7 +121,7 @@ impl DecodeOptions {
     ///
     /// let options = DecodeOptions::new().with_quick_search();
     /// let frame = encode_image(b"hello", &QoolrConfig::new())?;
-    /// assert_eq!(decode_all(&frame.into(), &options).symbols().len(), 1);
+    /// assert_eq!(decode_all(&frame.into(), &options).codes().len(), 1);
     /// # Ok::<(), qoolr::QoolrError>(())
     /// ```
     pub fn with_quick_search(mut self) -> Self {
@@ -128,22 +129,22 @@ impl DecodeOptions {
         self
     }
 
-    pub(crate) fn max_symbols(&self) -> usize {
-        self.max_symbols
+    pub(crate) fn max_codes(&self) -> usize {
+        self.max_codes
     }
 }
 
-/// A symbol recovered from a photo.
+/// A code recovered from a photo.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DecodedSymbol {
-    message: Message,
+pub struct DecodedCode {
+    message: Unpacked,
     format: Format,
     pub(crate) view: ViewInfo,
     misread_share: f32,
     rounds: usize,
 }
 
-/// Where and how a symbol was seen.
+/// Where and how a code was seen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ViewInfo {
     /// Number of the photo in a burst.
@@ -153,7 +154,7 @@ pub(crate) struct ViewInfo {
     pub(crate) is_negative: bool,
 }
 
-impl DecodedSymbol {
+impl DecodedCode {
     /// Interprets an intact frame.
     pub(crate) fn new(
         reading: FrameReading,
@@ -161,7 +162,7 @@ impl DecodedSymbol {
         options: &DecodeOptions,
     ) -> QoolrResult<Self> {
         Ok(Self {
-            message: Message::unpack(&reading.package?, options.max_message_bytes)?,
+            message: Unpacked::unpack(&reading.package?, options.max_message_bytes)?,
             format: reading.format,
             view,
             misread_share: reading.misread_share,
@@ -169,7 +170,7 @@ impl DecodedSymbol {
         })
     }
 
-    /// Zero-based number of the photo in which the symbol was found; always zero for a
+    /// Zero-based number of the photo in which the code was found; always zero for a
     /// single photo.
     #[must_use]
     pub fn photo(&self) -> usize {
@@ -184,7 +185,7 @@ impl DecodedSymbol {
 
     /// The message as text, or `None` if it is not valid UTF-8.
     ///
-    /// Anyone can print a symbol, so treat the text like any other untrusted input.
+    /// Anyone can print a code, so treat the text like any other untrusted input.
     #[must_use]
     pub fn message_text(&self) -> Option<&str> {
         self.message.text()
@@ -212,25 +213,25 @@ impl DecodedSymbol {
         self.message.into_bytes()
     }
 
-    /// Modules per side of the symbol, without margin.
+    /// Squares per side of the code, without margin.
     #[must_use]
-    pub fn side_modules(&self) -> usize {
+    pub fn side(&self) -> usize {
         self.format.size.side()
     }
 
-    /// Bits stored in each module.
+    /// Bits stored in each square.
     #[must_use]
-    pub fn bits_per_module(&self) -> usize {
+    pub fn bits_per_square(&self) -> usize {
         self.format.bits
     }
 
-    /// Symbol corners in photo pixels, clockwise from the symbol's own top left.
+    /// Code corners in photo pixels, clockwise from the code's own top left.
     #[must_use]
     pub fn corners(&self) -> Corners {
         corner_pairs(&self.view.corners)
     }
 
-    /// True if the symbol was seen as its mirror image.
+    /// True if the code was seen as its mirror image.
     #[must_use]
     pub fn is_mirrored(&self) -> bool {
         self.view.is_mirrored
@@ -263,19 +264,19 @@ fn corner_pairs(area: &Quad) -> Corners {
 #[derive(Debug, Clone, PartialEq, Default)]
 #[must_use]
 pub struct DecodedImage {
-    symbols: Vec<DecodedSymbol>,
-    unreadable: Vec<UnreadableSymbol>,
+    codes: Vec<DecodedCode>,
+    unreadable: Vec<UnreadableCode>,
 }
 
-/// A place where a symbol was located but could not be read.
+/// A place where a code was located but could not be read.
 #[derive(Debug, Clone, PartialEq)]
-pub struct UnreadableSymbol {
+pub struct UnreadableCode {
     photo: usize,
     corners: Corners,
     error: QoolrError,
 }
 
-impl UnreadableSymbol {
+impl UnreadableCode {
     /// Number of the photo, counted from zero; only [`decode_burst`] reads more than one.
     #[must_use]
     pub fn photo(&self) -> usize {
@@ -288,7 +289,7 @@ impl UnreadableSymbol {
         self.corners
     }
 
-    /// The reason: [`QoolrError::Unreadable`] if the symbol is too damaged, or what is wrong
+    /// The reason: [`QoolrError::Unreadable`] if the code is too damaged, or what is wrong
     /// with its content, such as [`QoolrError::Decompression`].
     #[must_use]
     pub fn error(&self) -> &QoolrError {
@@ -297,30 +298,30 @@ impl UnreadableSymbol {
 }
 
 impl DecodedImage {
-    /// All symbols that were read, in reading order.
+    /// All codes that were read, in reading order.
     #[must_use]
-    pub fn symbols(&self) -> &[DecodedSymbol] {
-        &self.symbols
+    pub fn codes(&self) -> &[DecodedCode] {
+        &self.codes
     }
 
-    /// Consumes the result and returns the symbols in reading order.
+    /// Consumes the result and returns the codes in reading order.
     #[must_use]
-    pub fn into_symbols(self) -> Vec<DecodedSymbol> {
-        self.symbols
+    pub fn into_codes(self) -> Vec<DecodedCode> {
+        self.codes
     }
 
-    /// Places where a symbol was located but could not be read.
+    /// Places where a code was located but could not be read.
     #[must_use]
-    pub fn unreadable(&self) -> &[UnreadableSymbol] {
+    pub fn unreadable(&self) -> &[UnreadableCode] {
         &self.unreadable
     }
 }
 
-/// Finds a symbol in `photo` and recovers its message.
+/// Finds a code in `photo` and recovers its message.
 ///
-/// The symbol may be rotated, tilted, mirrored, inverted, partly covered or partly cut
-/// off, and needs no margin. Size, colors and redundancy are read from the symbol itself.
-/// If there are several symbols, any of them is returned.
+/// The code may be rotated, tilted, mirrored, inverted, partly covered or partly cut
+/// off, and needs no margin. Size, colors and error correction are read from the code itself.
+/// If there are several codes, any of them is returned.
 ///
 /// # Arguments
 ///
@@ -328,12 +329,12 @@ impl DecodedImage {
 ///
 /// # Returns
 ///
-/// The symbol with its message.
+/// The code with its message.
 ///
 /// # Errors
 ///
-/// Returns [`QoolrError::NotFound`] when no symbol is present and
-/// [`QoolrError::Unreadable`] when one is present but too damaged. Symbols with invalid or
+/// Returns [`QoolrError::NotFound`] when no code is present and
+/// [`QoolrError::Unreadable`] when one is present but too damaged. Codes with invalid or
 /// oversized content return the matching error.
 ///
 /// # Examples
@@ -348,41 +349,41 @@ impl DecodedImage {
 /// assert_eq!(decode_image(&photo.into())?.message_text(), Some("hello"));
 /// # Ok::<(), qoolr::QoolrError>(())
 /// ```
-pub fn decode_image(photo: &DynamicImage) -> QoolrResult<DecodedSymbol> {
+pub fn decode_image(photo: &DynamicImage) -> QoolrResult<DecodedCode> {
     decode_first(photo, DecodeOptions::new())
 }
 
-/// Finds and reads one symbol like [`decode_image`], with a limit on the length of its message.
+/// Finds and reads one code like [`decode_image`], with a limit on the length of its message.
 pub(crate) fn decode_first(
     photo: &DynamicImage,
     options: DecodeOptions,
-) -> QoolrResult<DecodedSymbol> {
-    read_single(&Search::new(photo, 0, options.with_max_symbols(1)))
+) -> QoolrResult<DecodedCode> {
+    read_single(&Search::new(photo, 0, options.with_max_codes(1)))
 }
 
-/// Reads the symbol in `image`, a drawing of nothing else with `module_pixels` per module and a
-/// margin of `margin_modules` around a symbol of this `size`.
+/// Reads the code in `image`, a drawing of nothing else with `square_pixels` per square and a
+/// margin of `margin` around a code of this `size`.
 ///
-/// Sharp edges in the modules look like many small symbols at full size, which take long to rule
+/// Sharp edges in the squares look like many small codes at full size, which take long to rule
 /// out, so this starts with a reduced copy.
 pub(crate) fn read_drawing(
     image: &DynamicImage,
-    module_pixels: u32,
-    margin_modules: u32,
+    square_pixels: u32,
+    margin: u32,
     size: Size,
-) -> QoolrResult<DecodedSymbol> {
-    /// Fewest pixels per module that are left if the image is reduced.
+) -> QoolrResult<DecodedCode> {
+    /// Fewest pixels per square that are left if the image is reduced.
     const MIN_PIXELS: u32 = 4;
-    let mut search = Search::new(image, 0, DecodeOptions::new().with_max_symbols(1));
-    let halved = (module_pixels / MIN_PIXELS).max(1).ilog2() as usize;
+    let mut search = Search::new(image, 0, DecodeOptions::new().with_max_codes(1));
+    let halved = (square_pixels / MIN_PIXELS).max(1).ilog2() as usize;
     search.levels.drain(..halved.min(search.levels.len() - 1));
-    let pixels = module_pixels as f32 / (1_u32 << halved) as f32;
-    search.site = Some(Site::new(size, pixels, margin_modules));
+    let pixels = square_pixels as f32 / (1_u32 << halved) as f32;
+    search.site = Some(Site::new(size, pixels, margin));
     read_single(&search)
 }
 
-/// The symbol that a `search` for only one finds.
-fn read_single(search: &Search) -> QoolrResult<DecodedSymbol> {
+/// The code that a `search` for only one finds.
+fn read_single(search: &Search) -> QoolrResult<DecodedCode> {
     let mut found = search.run();
     read_together(&mut found, &search.options);
     if !found.decoded.is_empty() {
@@ -391,19 +392,19 @@ fn read_single(search: &Search) -> QoolrResult<DecodedSymbol> {
     Err(found.into_error())
 }
 
-/// Finds and reads every symbol in `photo`.
+/// Finds and reads every code in `photo`.
 ///
-/// Symbols may differ in size, colors, angle and distance. The result never depends on
+/// Codes may differ in size, colors, angle and distance. The result never depends on
 /// the number of threads.
 ///
 /// # Arguments
 ///
 /// * `photo` - Image in any pixel format.
-/// * `options` - Limits on the number of symbols and the length of messages.
+/// * `options` - Limits on the number of codes and the length of messages.
 ///
 /// # Returns
 ///
-/// The symbols in reading order, and separately those that were found but not read.
+/// The codes in reading order, and separately those that were found but not read.
 ///
 /// # Examples
 ///
@@ -412,7 +413,7 @@ fn read_single(search: &Search) -> QoolrResult<DecodedSymbol> {
 ///
 /// let photo = encode_image(b"hello", &QoolrConfig::new())?;
 /// let found = decode_all(&photo.into(), &DecodeOptions::new());
-/// assert_eq!(found.symbols().len(), 1);
+/// assert_eq!(found.codes().len(), 1);
 /// # Ok::<(), qoolr::QoolrError>(())
 /// ```
 pub fn decode_all(photo: &DynamicImage, options: &DecodeOptions) -> DecodedImage {
@@ -421,21 +422,21 @@ pub fn decode_all(photo: &DynamicImage, options: &DecodeOptions) -> DecodedImage
     found.into_image()
 }
 
-/// Finds and reads every symbol in several photos of the same scene.
+/// Finds and reads every code in several photos of the same scene.
 ///
-/// Photos in a burst, or neighboring frames of a video, blur and sample a symbol
-/// differently each time. Symbols that no photo shows well enough are recovered from all
+/// Photos in a burst, or neighboring frames of a video, blur and sample a code
+/// differently each time. Codes that no photo shows well enough are recovered from all
 /// photos together. The photos may be taken from different positions, and those that show
 /// something else do no harm.
 ///
 /// # Arguments
 ///
 /// * `photos` - Images in any pixel format and of any size.
-/// * `options` - Limits on the number of symbols and the length of messages.
+/// * `options` - Limits on the number of codes and the length of messages.
 ///
 /// # Returns
 ///
-/// Every symbol once, with the number of the photo its corners refer to. Symbols are sorted
+/// Every code once, with the number of the photo its corners refer to. Codes are sorted
 /// by photo and then in reading order.
 ///
 /// # Examples
@@ -445,7 +446,7 @@ pub fn decode_all(photo: &DynamicImage, options: &DecodeOptions) -> DecodedImage
 ///
 /// let photo = encode_image(b"hello", &QoolrConfig::new())?.into();
 /// let found = decode_burst(&[photo], &DecodeOptions::new());
-/// assert_eq!(found.symbols()[0].message(), b"hello");
+/// assert_eq!(found.codes()[0].message(), b"hello");
 /// # Ok::<(), qoolr::QoolrError>(())
 /// ```
 pub fn decode_burst(photos: &[DynamicImage], options: &DecodeOptions) -> DecodedImage {
@@ -456,8 +457,8 @@ pub fn decode_burst(photos: &[DynamicImage], options: &DecodeOptions) -> Decoded
         .collect::<Vec<_>>();
     let mut found = Found::default();
     for search in searches {
-        for symbol in search.decoded {
-            found.add_symbol(symbol, options);
+        for code in search.decoded {
+            found.add_code(code, options);
         }
         found.sightings.extend(search.sightings);
         found.located.extend(search.located);
@@ -556,11 +557,11 @@ struct Search<'a> {
     options: DecodeOptions,
     photo: usize,
     levels: Vec<Cow<'a, RgbImage>>,
-    /// Where the only symbol is, if this is a drawing.
+    /// Where the only code is, if this is a drawing.
     site: Option<Site>,
 }
 
-/// Place of the symbol in a drawing, whose rows are level.
+/// Place of the code in a drawing, whose rows are level.
 struct Site {
     /// Pixels between neighboring anchors.
     anchor_step: f32,
@@ -568,17 +569,17 @@ struct Site {
 }
 
 impl Site {
-    fn new(size: Size, module_pixels: f32, margin_modules: u32) -> Self {
-        let low = margin_modules as f32 * module_pixels;
-        let high = low + size.side() as f32 * module_pixels;
+    fn new(size: Size, square_pixels: f32, margin: u32) -> Self {
+        let low = margin as f32 * square_pixels;
+        let high = low + size.side() as f32 * square_pixels;
         let corners = [(low, low), (high, low), (high, high), (low, high)];
         Self {
-            anchor_step: size.pitch.modules() as f32 * module_pixels,
+            anchor_step: size.pitch.squares() as f32 * square_pixels,
             corners: Quad(corners.map(|(x, y)| Point::new(x, y))),
         }
     }
 
-    /// True if `lattice`, found in an image `scale` times as large, has the steps of the symbol.
+    /// True if `lattice`, found in an image `scale` times as large, has the steps of the code.
     fn suits(&self, lattice: &Lattice, scale: f32) -> bool {
         /// Largest deviation of a step, as a share of it.
         const TOLERANCE: f32 = 0.1;
@@ -589,7 +590,7 @@ impl Site {
         })
     }
 
-    /// True if a symbol with these `corners` is the one in the drawing.
+    /// True if a code with these `corners` is the one in the drawing.
     fn is_at(&self, corners: &Quad) -> bool {
         let mut pairs = self.corners.0.iter().zip(corners.0);
         pairs.all(|(known, corner)| corner.minus(*known).length() < self.anchor_step / 2.0)
@@ -599,41 +600,39 @@ impl Site {
 /// Results in photo coordinates.
 #[derive(Default)]
 pub(crate) struct Found {
-    pub(crate) decoded: Vec<DecodedSymbol>,
-    /// Areas that look like a symbol, whether or not it was decoded, and their photos.
+    pub(crate) decoded: Vec<DecodedCode>,
+    /// Areas that look like a code, whether or not it was decoded, and their photos.
     located: Vec<(usize, Quad)>,
-    /// Areas whose symbol was read, perhaps in another photo, and their photos.
+    /// Areas whose code was read, perhaps in another photo, and their photos.
     pub(crate) read: Vec<(usize, Quad)>,
-    /// How the symbols looked that were read on their own.
+    /// How the codes looked that were read on their own.
     pub(crate) sightings: Vec<Sighting>,
-    /// Symbols that could not be read on their own.
+    /// Codes that could not be read on their own.
     pub(crate) unread: Vec<Unread>,
     /// Everything that was tried in vain.
     failures: Vec<Failure>,
-    /// Symbols that were read without errors but have unusable content.
+    /// Codes that were read without errors but have unusable content.
     pub(crate) unusable: Vec<(ViewInfo, QoolrError)>,
 }
 
 impl Found {
-    /// Adds a decoded symbol, unless another photo of the burst already gave it.
-    pub(crate) fn add_symbol(&mut self, symbol: DecodedSymbol, options: &DecodeOptions) {
+    /// Adds a decoded code, unless another photo of the burst already gave it.
+    pub(crate) fn add_code(&mut self, code: DecodedCode, options: &DecodeOptions) {
         let is_known = self
             .decoded
             .iter()
-            .any(|other| other.photo() != symbol.photo() && other.message == symbol.message);
-        if is_known || self.decoded.len() >= options.max_symbols {
-            self.read.push((symbol.view.photo, symbol.view.corners));
+            .any(|other| other.photo() != code.photo() && other.message == code.message);
+        if is_known || self.decoded.len() >= options.max_codes {
+            self.read.push((code.view.photo, code.view.corners));
         } else {
-            self.decoded.push(symbol);
+            self.decoded.push(code);
         }
     }
 
-    /// Areas of the decoded symbols of a photo whose size is multiplied by `factor`.
+    /// Areas of the decoded codes of a photo whose size is multiplied by `factor`.
     fn areas(&self, factor: f32) -> Vec<Quad> {
-        let symbols = self.decoded.iter();
-        symbols
-            .map(|symbol| symbol.view.corners.scaled(factor))
-            .collect()
+        let codes = self.decoded.iter();
+        codes.map(|code| code.view.corners.scaled(factor)).collect()
     }
 
     /// Adds what came out of several lattices of one photo.
@@ -646,17 +645,17 @@ impl Found {
                 self.add_unread(unread);
             }
             self.unusable.extend(outcome.unusable);
-            for symbol in outcome.decoded {
-                let center = symbol.view.corners.center();
+            for code in outcome.decoded {
+                let center = code.view.corners.center();
                 let mut others = self.decoded.iter();
                 if !others.any(|other| other.view.corners.contains(center)) {
-                    self.add_symbol(symbol, options);
+                    self.add_code(code, options);
                 }
             }
         }
     }
 
-    /// Adds a symbol that failed, unless a better view of the same place is known.
+    /// Adds a code that failed, unless a better view of the same place is known.
     fn add_unread(&mut self, unread: Unread) {
         let center = unread.view.corners.center();
         let known = self
@@ -677,7 +676,7 @@ impl Found {
         content.next().or(damage).unwrap_or(QoolrError::NotFound)
     }
 
-    /// What is wrong with the symbol in `area` of a photo that could not be read.
+    /// What is wrong with the code in `area` of a photo that could not be read.
     fn explain(&self, photo: usize, area: &Quad) -> QoolrError {
         self.unusable
             .iter()
@@ -688,11 +687,11 @@ impl Found {
     fn into_image(mut self) -> DecodedImage {
         let mut unreadable: Vec<(usize, Quad)> = Vec::new();
         for (photo, area) in std::mem::take(&mut self.located) {
-            // Coincidences in the data of a symbol look like larger symbols around it.
+            // Coincidences in the data of a code look like larger codes around it.
             let is_known = self
                 .decoded
                 .iter()
-                .map(|symbol| (symbol.view.photo, &symbol.view.corners))
+                .map(|code| (code.view.photo, &code.view.corners))
                 .chain(
                     self.read
                         .iter()
@@ -710,25 +709,25 @@ impl Found {
         }
         let unreadable = unreadable
             .iter()
-            .map(|(photo, area)| UnreadableSymbol {
+            .map(|(photo, area)| UnreadableCode {
                 photo: *photo,
                 corners: corner_pairs(area),
                 error: self.explain(*photo, area),
             })
             .collect();
-        self.decoded.sort_by_key(DecodedSymbol::photo);
+        self.decoded.sort_by_key(DecodedCode::photo);
         let ranks = self
             .decoded
             .chunk_by(|a, b| a.photo() == b.photo())
-            .flat_map(|symbols| {
-                let areas = symbols.iter().map(|symbol| symbol.view.corners);
+            .flat_map(|codes| {
+                let areas = codes.iter().map(|code| code.view.corners);
                 reading_ranks(&areas.collect::<Vec<_>>())
             })
             .collect::<Vec<_>>();
-        let mut symbols = ranks.into_iter().zip(self.decoded).collect::<Vec<_>>();
-        symbols.sort_unstable_by_key(|(rank, symbol)| (symbol.view.photo, *rank));
+        let mut codes = ranks.into_iter().zip(self.decoded).collect::<Vec<_>>();
+        codes.sort_unstable_by_key(|(rank, code)| (code.view.photo, *rank));
         DecodedImage {
-            symbols: symbols.into_iter().map(|(_, symbol)| symbol).collect(),
+            codes: codes.into_iter().map(|(_, code)| code).collect(),
             unreadable,
         }
     }
@@ -737,7 +736,7 @@ impl Found {
 /// What came out of one lattice.
 #[derive(Default)]
 struct Outcome {
-    decoded: Vec<DecodedSymbol>,
+    decoded: Vec<DecodedCode>,
     sightings: Vec<Sighting>,
     /// As in [`Found`].
     located: Vec<(usize, Quad)>,
@@ -756,9 +755,9 @@ impl Outcome {
         view: ViewInfo,
         options: &DecodeOptions,
     ) {
-        match DecodedSymbol::new(reading, view, options) {
-            Ok(symbol) => {
-                self.decoded.push(symbol);
+        match DecodedCode::new(reading, view, options) {
+            Ok(code) => {
+                self.decoded.push(code);
                 self.sightings.push(sighting);
             }
             Err(error) => self.unusable.push((view, error)),
@@ -776,7 +775,7 @@ struct Failure {
 
 impl Failure {
     /// True if `other` would fail too, because it is at the same place and no evidence for it
-    /// is stronger. Small symbols inside a large failed one are worth a try, because the large
+    /// is stronger. Small codes inside a large failed one are worth a try, because the large
     /// one may be a coincidence.
     fn rules_out(&self, other: &Self) -> bool {
         let area = &other.area;
@@ -786,6 +785,14 @@ impl Failure {
             && other.pilot_nats < self.pilot_nats + MIN_IMPROVEMENT
             && other.sign_nats < self.sign_nats + MIN_IMPROVEMENT
     }
+}
+
+/// The codes that a search is for, by the distance between their anchors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pitches {
+    Regular,
+    /// Those with only nine anchors.
+    Compact,
 }
 
 /// The gray image a lattice was found in and the one it is read from.
@@ -823,7 +830,7 @@ impl<'a> Search<'a> {
         site.all(|site| site.suits(lattice, views.to_gray()))
     }
 
-    /// False if `located` is not where the drawing shows its symbol.
+    /// False if `located` is not where the drawing shows its code.
     fn is_expected(&self, located: &Located) -> bool {
         let mut site = self.site.iter();
         site.all(|site| site.is_at(&located.view.corners))
@@ -832,7 +839,11 @@ impl<'a> Search<'a> {
     fn run(&self) -> Found {
         let mut found = Found::default();
         while self.search_levels(Growth::Steady, &mut found) {}
-        if !self.options.is_quick {
+        let is_quick = self.options.is_quick;
+        if !is_quick || found.decoded.is_empty() {
+            while self.search_levels(Growth::Thorough, &mut found) {}
+        }
+        if !is_quick {
             self.search_harder(&mut found);
         }
         let Found {
@@ -842,19 +853,19 @@ impl<'a> Search<'a> {
             let center = unread.view.corners.center();
             !decoded
                 .iter()
-                .any(|symbol| symbol.view.corners.contains(center))
+                .any(|code| code.view.corners.contains(center))
         });
         found
     }
 
-    /// Searches for symbols that are damaged or hardly visible. Once another one was read, only
+    /// Searches for codes that are damaged or hardly visible. Once another one was read, only
     /// those with gaps between their anchors, such as thin shapes, are worth the time.
     fn search_harder(&self, found: &mut Found) {
         while self.search_levels(Growth::Bridging, found) {}
         if found.decoded.is_empty() {
             while self.search_enlarged(found) {}
         }
-        // In a drawing, symbols at other places were never tried.
+        // In a drawing, codes at other places were never tried.
         let mut unread = found.unread.iter();
         let is_placed = unread.any(|unread| self.site.is_some() || unread.nats >= CERTAIN);
         if found.decoded.is_empty() && !is_placed {
@@ -862,13 +873,13 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Searches the photo at every resolution, smoothed unless `growth` is steady. Returns true
-    /// if there may be more symbols.
+    /// Searches the photo at every resolution, smoothed if gaps are bridged. Returns true if there
+    /// may be more codes.
     fn search_levels(&self, growth: Growth, found: &mut Found) -> bool {
-        let is_smoothed = growth != Growth::Steady;
+        let is_smoothed = growth == Growth::Bridging;
         let mut doubtful = Vec::new();
         let mut scales = Vec::new();
-        // Coarse levels are cheap and suit large symbols, so they go first.
+        // Coarse levels are cheap and suit large codes, so they go first.
         for (index, level) in self.levels.iter().enumerate().rev() {
             // Read one level finer than the search level when there is one.
             let finer = index.saturating_sub(1);
@@ -882,7 +893,7 @@ impl<'a> Search<'a> {
                 break;
             }
             for scale in SCALES {
-                if found.decoded.len() < self.options.max_symbols {
+                if found.decoded.len() < self.options.max_codes {
                     let gray = luma(level);
                     let gray = if is_smoothed { smoothed(&gray) } else { gray };
                     let areas = found.areas(views.to_gray());
@@ -890,7 +901,7 @@ impl<'a> Search<'a> {
                     // Reading needs the room.
                     drop(gray);
                     let [regular, compact] = scale.step_ranges();
-                    let search = (regular, growth);
+                    let search = (regular, growth, Pitches::Regular);
                     doubtful.push((
                         self.search_steps(&mut crossings, views, search, found),
                         views,
@@ -899,24 +910,26 @@ impl<'a> Search<'a> {
                 }
             }
         }
-        // Compact symbols are the rarest and take the most time to rule out.
+        // Compact codes are the rarest and take the most time to rule out.
         for (mut crossings, views, compact) in scales {
-            let search = (compact, growth);
+            let search = (compact, growth, Pitches::Compact);
             doubtful.push((
                 self.search_steps(&mut crossings, views, search, found),
                 views,
             ));
         }
-        !self.options.is_quick && self.read_doubtful(doubtful, found)
+        // A thorough search finds many lattices by chance, and those of codes are clear.
+        let is_worthwhile = !self.options.is_quick && growth != Growth::Thorough;
+        is_worthwhile && self.read_doubtful(doubtful, found)
     }
 
-    /// Reads symbols from lattices that did not clearly show one.
+    /// Reads codes from lattices that did not clearly show one.
     ///
     /// These are expensive to interpret and mostly chance, so they come after everything else.
-    /// Returns true if there was a symbol and there may be more, which are easier to find
+    /// Returns true if there was a code and there may be more, which are easier to find
     /// without it.
     fn read_doubtful(&self, doubtful: Vec<(Vec<Lattice>, Views)>, found: &mut Found) -> bool {
-        let limit = self.options.max_symbols;
+        let limit = self.options.max_codes;
         let before = found.decoded.len();
         for (lattices, views) in doubtful {
             if found.decoded.len() >= limit {
@@ -934,8 +947,8 @@ impl<'a> Search<'a> {
         (before + 1..limit).contains(&found.decoded.len())
     }
 
-    /// Searches an enlarged copy for symbols whose modules are hardly larger than a pixel.
-    /// Returns true if there may be more symbols.
+    /// Searches an enlarged copy for codes whose squares are hardly larger than a pixel.
+    /// Returns true if there may be more codes.
     fn search_enlarged(&self, found: &mut Found) -> bool {
         let gray = doubled(&luma(&self.levels[0]));
         let views = Views {
@@ -951,16 +964,19 @@ impl<'a> Search<'a> {
         };
         let mut crossings = find_crossings(&gray, SCALES[0], &found.areas(views.to_gray()));
         drop(gray);
-        let doubtful = SCALES[0].step_ranges().map(|steps| {
+        let [regular, compact] = SCALES[0].step_ranges();
+        let searches = [(regular, Pitches::Regular), (compact, Pitches::Compact)];
+        let doubtful = searches.map(|(steps, pitches)| {
+            let search = (steps, growth, pitches);
             (
-                self.search_steps(&mut crossings, views, (steps, growth), found),
+                self.search_steps(&mut crossings, views, search, found),
                 views,
             )
         });
         self.read_doubtful(doubtful.into(), found)
     }
 
-    /// Searches for a symbol of which so little is left that there is no clear lattice.
+    /// Searches for a code of which so little is left that there is no clear lattice.
     fn search_remains(&self, found: &mut Found) {
         /// Most candidates that are read.
         const MAX_ATTEMPTS: usize = 3;
@@ -1010,9 +1026,9 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Reads a symbol from the photo halved `finer` times.
+    /// Reads a code from the photo halved `finer` times.
     fn read_candidate(&self, candidate: Candidate, finer: usize, found: &mut Found) {
-        /// Evidence, in nats, that makes a symbol worth reporting even if it is unreadable.
+        /// Evidence, in nats, that makes a code worth reporting even if it is unreadable.
         const MIN_REPORTED: f32 = 28.0;
         let Candidate {
             reading,
@@ -1039,28 +1055,28 @@ impl<'a> Search<'a> {
         found.add(vec![outcome], &self.options);
     }
 
-    /// Reads the symbols that are easy to find among `crossings`, whose neighboring anchors are
+    /// Reads the codes that are easy to find among `crossings`, whose neighboring anchors are
     /// `steps` pixels apart. Returns the lattices that may show others.
     fn search_steps(
         &self,
         crossings: &mut Vec<Crossing>,
         views: Views,
-        (steps, growth): ((f32, f32), Growth),
+        (steps, growth, pitches): ((f32, f32), Growth, Pitches),
         found: &mut Found,
     ) -> Vec<Lattice> {
-        let limit = self.options.max_symbols;
+        let limit = self.options.max_codes;
         while found.decoded.len() < limit {
             let before = found.decoded.len();
-            // The rest is easier to tell apart without the symbols that are already known, and
+            // The rest is easier to tell apart without the codes that are already known, and
             // these free their region's quota for weaker crossings.
             let finished = found.areas(views.to_gray());
             crossings.retain(|crossing| {
                 let mut areas = finished.iter();
                 !areas.any(|area| area.contains(crossing.position))
             });
-            let selected = select_crossings(crossings, steps.0, views.size);
+            let selected = select_crossings(crossings, steps.0, views.size, growth);
             let (lattices, outcomes) = find_lattices(&selected, steps, limit, growth, |lattice| {
-                self.glance(lattice, views)
+                self.glance(lattice, views, pitches)
             });
             found.add(outcomes, &self.options);
             if found.decoded.len() == before {
@@ -1082,11 +1098,11 @@ impl<'a> Search<'a> {
         Vec::new()
     }
 
-    /// Reads the `leads`, best first, until there is a new symbol.
+    /// Reads the `leads`, best first, until there is a new code.
     fn read_leads(&self, leads: Vec<Lead>, views: Views, found: &mut Found) {
         let before = found.decoded.len();
-        // If one symbol is enough, the rest rarely matters.
-        let batch_size = if self.options.max_symbols == 1 {
+        // If one code is enough, the rest rarely matters.
+        let batch_size = if self.options.max_codes == 1 {
             SINGLE_BATCH
         } else {
             usize::MAX
@@ -1102,16 +1118,35 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Reads the symbol that `lattice` shows completely, if there is one and it is clear.
-    fn glance(&self, lattice: &Lattice, views: Views) -> Look<Outcome, Box<Glimpse>> {
+    /// The likeliest code of those that `lattice` may show completely.
+    fn locate_whole(&self, lattice: &Lattice, views: Views) -> Option<Located> {
         let guesses = self
             .is_possible(lattice, views)
-            .then(|| whole_symbols(lattice));
-        let located = guesses
+            .then(|| whole_codes(lattice));
+        guesses
             .into_iter()
             .flatten()
             .filter_map(|guess| self.locate(lattice, &guess, views))
-            .max_by(|a, b| a.nats.total_cmp(&b.nats));
+            .max_by(|a, b| a.nats.total_cmp(&b.nats))
+    }
+
+    /// Reads the code that `lattice` shows completely, if there is one and it is clear.
+    fn glance(
+        &self,
+        lattice: &Lattice,
+        views: Views,
+        pitches: Pitches,
+    ) -> Look<Outcome, Box<Glimpse>> {
+        let located = self.locate_whole(lattice, views).or_else(|| {
+            // Anchors of neighbors on a sheet can be in line, so that they form one lattice. The
+            // neighbors of the likeliest code are found once it is out of the way.
+            let parts = (pitches == Pitches::Compact).then(|| lattice.compact_parts());
+            parts
+                .into_iter()
+                .flatten()
+                .filter_map(|part| self.locate_whole(&part, views))
+                .max_by(|a, b| a.nats.total_cmp(&b.nats))
+        });
         let Some(located) = located else {
             return Look::Nothing;
         };
@@ -1131,7 +1166,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Finds the exact place of a symbol, if `reading` is right.
+    /// Finds the exact place of a code, if `reading` is right.
     fn locate(&self, lattice: &Lattice, reading: &Reading, views: Views) -> Option<Located> {
         let placement = Placement::new(lattice, reading, views.image, views.zoom)?;
         let open = placement.mosaic(views.image, true);
@@ -1153,7 +1188,7 @@ impl<'a> Search<'a> {
         self.is_expected(&located).then_some(located)
     }
 
-    /// Describes a symbol whose modules have the colors in `mosaic`. The photo is `to_photo`
+    /// Describes a code whose squares have the colors in `mosaic`. The photo is `to_photo`
     /// times as large as the image it was found in.
     fn located(&self, placement: Placement, mosaic: Mosaic, to_photo: f32, nats: f32) -> Located {
         Located {
@@ -1171,14 +1206,14 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Reads every symbol that shares the lattice of `lead`, except where `failures` were better.
+    /// Reads every code that shares the lattice of `lead`, except where `failures` were better.
     fn read_lead(&self, mut lead: Lead, views: Views, failures: &[Failure]) -> Outcome {
         let mut outcome = Outcome::default();
-        while let Some(area) = self.read_symbol(&mut lead, views, failures, &mut outcome) {
+        while let Some(area) = self.read_code(&mut lead, views, failures, &mut outcome) {
             // Failures take the longest, so there must be a success for each of them.
             let successes = outcome.decoded.len() + outcome.unusable.len();
             if outcome.unread.len() > successes.min(MAX_FAILURES)
-                || outcome.decoded.len() >= self.options.max_symbols
+                || outcome.decoded.len() >= self.options.max_codes
                 || lead.lattice.remove_inside(&[area.scaled(views.to_gray())]) == 0
                 || !lead.lattice.is_credible()
             {
@@ -1191,9 +1226,9 @@ impl<'a> Search<'a> {
     /// Tries the readings of the lattice of `lead` until one decodes, and adds the result to
     /// `outcome`.
     ///
-    /// Returns the area of the symbol, whether or not it was decoded, or `None` if there is
+    /// Returns the area of the code, whether or not it was decoded, or `None` if there is
     /// none.
-    fn read_symbol(
+    fn read_code(
         &self,
         lead: &mut Lead,
         views: Views,
@@ -1204,7 +1239,7 @@ impl<'a> Search<'a> {
         let mut best: Option<Box<Unread>> = None;
         let mut glimpse = lead.glimpse.take();
         let lattice = &lead.lattice;
-        let guesses = whole_symbols(lattice);
+        let guesses = whole_codes(lattice);
         let others =
             std::iter::once_with(|| readings(lattice, views.size, (views.image, views.zoom)));
         let others = others
@@ -1255,14 +1290,14 @@ impl<'a> Search<'a> {
     }
 }
 
-/// A symbol whose place is certain.
+/// A code whose place is certain.
 struct Located {
     view: ViewInfo,
     /// As in [`Unread`].
     format: Format,
     tables: Arc<FormatTables>,
     placement: Placement,
-    /// One sample per module, until they are looked at.
+    /// One sample per square, until they are looked at.
     mosaic: Mosaic,
     /// Evidence from the pilots.
     nats: f32,
@@ -1277,12 +1312,43 @@ impl Located {
         }
     }
 
-    /// Tries to read the symbol from a single sample of each module, which uses these up.
+    /// Tries to read the code from a single sample of each square, which uses these up.
     /// Otherwise returns what was learned about it.
-    #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
+    ///
+    /// Only if that fails, a second attempt looks for a logo and ignores what it hides.
     fn glance(mut self) -> Result<(FrameReading, Sighting), Box<Glimpse>> {
-        let evidence = self.glance_evidence();
+        let mut squares = self.glance_squares();
+        let expected = self.tables.expected();
+        let mut cover = None;
+        let outcome = self.correct(squares.clone(), &expected).or_else(|learned| {
+            cover = erase_cover(&mut squares, &expected, self.tables.side());
+            if cover.is_none() {
+                return Err(learned);
+            }
+            self.correct(squares, &expected)
+        });
+        match outcome {
+            Ok((reading, evidence)) => Ok((reading, self.sighting(evidence))),
+            Err(learned) => Err(Box::new(Glimpse {
+                located: self,
+                cover,
+                learned,
+            })),
+        }
+    }
+
+    /// Corrects the errors of a single sample of each square, whose evidence is in `squares`.
+    /// Returns the reading and the evidence for all code bits.
+    #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
+    fn correct(
+        &self,
+        mut squares: Vec<SoftBits>,
+        expected: &[SoftBits],
+    ) -> Result<(FrameReading, Vec<f32>), Learned> {
         let tables = &self.tables;
+        discount(&mut squares, tables.side(), tables.bits(), Some(expected));
+        let evidence = tables.gather(&squares);
+        drop(squares);
         let formats = tables.likely_formats(&evidence);
         let format = formats[0];
         let code = tables.code(format);
@@ -1301,19 +1367,18 @@ impl Located {
             violations = left;
         }
         match FrameReading::new(format, &decoder, &evidence, 1) {
-            Some(reading) => Ok((reading, self.sighting(evidence))),
-            None => Err(Box::new(Glimpse {
+            Some(reading) => Ok((reading, evidence)),
+            None => Err(Learned {
                 beliefs: decoder.beliefs().collect(),
-                formats,
                 evidence,
-                located: self,
-            })),
+                formats,
+            }),
         }
     }
 
-    /// Evidence for all code bits from a single sample of each module.
+    /// Evidence for all square bits from a single sample of each square.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
-    fn glance_evidence(&mut self) -> Vec<f32> {
+    fn glance_squares(&mut self) -> Vec<SoftBits> {
         let mosaic = std::mem::take(&mut self.mosaic);
         let (tables, colors) = (&self.tables, mosaic.colors());
         let side = tables.side();
@@ -1325,32 +1390,29 @@ impl Located {
             let [r, g, b, _] = colors[row * side + column];
             [r, g, b]
         });
-        let sample = |module: usize| {
-            if visible[module] {
-                colors[module]
+        let sample = |square: usize| {
+            if visible[square] {
+                colors[square]
             } else {
                 [0.0; 4]
             }
         };
-        let mut modules = glance::evidence(side, sample, tables.known(), tables.bits());
-        drop(mosaic);
-        discount(&mut modules, side, tables.bits(), Some(&tables.expected()));
-        tables.gather(&modules)
+        glance::evidence(side, sample, tables.known(), tables.bits())
     }
 
-    /// Reads the symbol from `image` by all means, or returns what was learned about it.
+    /// Reads the code from `image` by all means, or returns what was learned about it.
     fn read(self, image: &RgbImage) -> Result<(FrameReading, Sighting), Box<Unread>> {
         self.glance().or_else(|glimpse| glimpse.read(image))
     }
 }
 
-/// A lattice that may show a symbol, and what a glance at the whole of it brought.
+/// A lattice that may show a code, and what a glance at the whole of it brought.
 struct Lead {
     lattice: Lattice,
     glimpse: Option<Box<Glimpse>>,
 }
 
-/// A symbol whose place is known.
+/// A code whose place is known.
 enum Sight {
     /// Not looked at any closer.
     Placed(Box<Located>),
@@ -1366,7 +1428,7 @@ impl Sight {
         }
     }
 
-    /// Reads the symbol from `image` by all means, or returns what was learned about it.
+    /// Reads the code from `image` by all means, or returns what was learned about it.
     fn read(self, image: &RgbImage) -> Result<(FrameReading, Sighting), Box<Unread>> {
         match self {
             Self::Placed(located) => located.read(image),
@@ -1375,10 +1437,17 @@ impl Sight {
     }
 }
 
-/// What is known about a symbol after a glance that did not suffice.
+/// What is known about a code after a glance that did not suffice.
 struct Glimpse {
-    /// The symbol, without its samples.
+    /// The code, without its samples.
     located: Located,
+    /// The logo, if one was found.
+    cover: Option<Cover>,
+    learned: Learned,
+}
+
+/// What an error correction that failed says about a code.
+struct Learned {
     /// Evidence of the photo for every code bit.
     evidence: Vec<f32>,
     /// What the error correction made of it.
@@ -1388,18 +1457,18 @@ struct Glimpse {
 }
 
 impl Glimpse {
-    /// Reads the symbol from `image` by all means, or returns what was learned about it.
+    /// Reads the code from `image` by all means, or returns what was learned about it.
     fn read(self, image: &RgbImage) -> Result<(FrameReading, Sighting), Box<Unread>> {
         let Self {
             located,
-            evidence,
-            beliefs,
-            formats,
+            cover,
+            learned,
         } = self;
         let tables = &located.tables;
         let field = Field::new(image, &located.placement, tables.side());
         let mut reader = Reader::new(vec![&field], located.format, tables);
-        reader.resume(evidence, beliefs, formats);
+        reader.equalizer.set_cover(cover.as_ref());
+        reader.resume(learned);
         let reading = reader.read_repeatedly();
         let evidence = reader.into_evidence();
         match reading {
@@ -1444,14 +1513,14 @@ impl FrameReading {
     }
 }
 
-/// Whether more than any readable symbol's share of the parity `checks` is still violated
+/// Whether more than any readable code's share of the parity `checks` is still violated
 /// after some `rounds`.
 fn is_hopeless(violations: usize, checks: usize, rounds: usize) -> bool {
     let (limit, allowance, decay) = HOPELESS;
     violations as f32 > checks as f32 * (limit + allowance * decay.powi(rounds as i32 - 1))
 }
 
-/// Alternates between reading the photos of one symbol and correcting errors until they
+/// Alternates between reading the photos of one code and correcting errors until they
 /// agree.
 pub(crate) struct Reader<'a> {
     format: Format,
@@ -1466,7 +1535,7 @@ pub(crate) struct Reader<'a> {
     decoder: LdpcDecoder<'a>,
     /// Evidence of the photos for every code bit.
     evidence: Vec<f32>,
-    /// Best expectation for the bits of every module.
+    /// Best expectation for the bits of every square.
     beliefs: Option<Vec<SoftBits>>,
     /// What is known about them without the photos.
     expected: Vec<SoftBits>,
@@ -1477,7 +1546,7 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// Prepares to read one symbol from all the `photos` that show it, best first. The
+    /// Prepares to read one code from all the `photos` that show it, best first. The
     /// first reading settles the code rate, unless it is known by then.
     pub(crate) fn new(photos: Vec<&'a Field>, format: Format, tables: &'a FormatTables) -> Self {
         let side = tables.side();
@@ -1516,7 +1585,7 @@ impl<'a> Reader<'a> {
         self.evidence
     }
 
-    /// Reads the photos until the symbol is decoded or further rounds are pointless.
+    /// Reads the photos until the code is decoded or further rounds are pointless.
     ///
     /// If the colors contradict each other, a second attempt expects many wrong ones.
     pub(crate) fn read_repeatedly(&mut self) -> Option<FrameReading> {
@@ -1569,6 +1638,8 @@ impl<'a> Reader<'a> {
         self.rounds += 1;
         let beliefs = self.beliefs.as_deref();
         let mut evidence = self.equalizer.evidence(&self.expected, beliefs);
+        let cover = erase_cover(&mut evidence, &self.expected, side);
+        self.equalizer.set_cover(cover.as_ref());
         let judges = (!self.is_skeptical).then_some(&self.expected[..]);
         discount(&mut evidence, side, bits, judges);
         self.evidence = self.tables.gather(&evidence);
@@ -1614,14 +1685,16 @@ impl<'a> Reader<'a> {
         self.rivals = formats;
     }
 
-    /// Lets the first reading profit from a [glance](Located::glance) at the only photo.
-    ///
-    /// # Arguments
-    ///
-    /// * `evidence` - What the glance said about every code bit.
-    /// * `beliefs` - What the error correction made of it.
-    /// * `formats` - Formats that it does not rule out, likeliest first.
-    fn resume(&mut self, evidence: Vec<f32>, beliefs: Vec<f32>, formats: Vec<Format>) {
+    /// Lets the first reading profit from what a [glance](Located::glance) at the only photo has
+    /// `learned`.
+    fn resume(
+        &mut self,
+        Learned {
+            evidence,
+            beliefs,
+            formats,
+        }: Learned,
+    ) {
         self.settle_format(formats);
         let learned = beliefs.into_iter().zip(&evidence);
         let beliefs = self.beliefs.insert(self.expected.clone());
@@ -1629,7 +1702,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Updates the `beliefs` about all module bits, and what is `expected` of them without the photo's
+/// Updates the `beliefs` about all square bits, and what is `expected` of them without the photo's
 /// own evidence, from what is `learned`: the belief about every code bit and that evidence.
 fn learn<'a>(
     tables: &FormatTables,
@@ -1638,9 +1711,9 @@ fn learn<'a>(
     expected: &mut [SoftBits],
 ) {
     for (slot, (belief, evidence)) in tables.slots().iter().zip(learned) {
-        let (module, plane) = (slot.module(), slot.plane());
-        beliefs[module][plane] = certainty(slot.turned(belief));
-        expected[module][plane] = certainty(slot.turned(belief - evidence));
+        let (square, plane) = (slot.square(), slot.plane());
+        beliefs[square][plane] = certainty(slot.turned(belief));
+        expected[square][plane] = certainty(slot.turned(belief - evidence));
     }
 }
 
@@ -1654,16 +1727,16 @@ mod tests {
     use crate::sample::tests::clear_field;
 
     #[test]
-    fn quick_searches_give_up_on_tiny_symbols() {
-        let symbol = crate::encode::encode_bytes(&MESSAGE, &QoolrConfig::new());
-        let drawing = symbol.expect("the message is short");
-        let image = drawing.drawing().with_module_pixels(4).to_image();
+    fn quick_searches_give_up_on_tiny_codes() {
+        let code = crate::encode::encode_bytes(&MESSAGE, &QoolrConfig::new());
+        let drawing = code.expect("the message is short");
+        let image = drawing.drawing().with_square_pixels(4).to_image();
         let image = DynamicImage::from(image.expect("a small image"));
         let [thorough, quick] = [
             DecodeOptions::new(),
             DecodeOptions::new().with_quick_search(),
         ];
-        let count = |photo: &DynamicImage, options| decode_all(photo, options).symbols().len();
+        let count = |photo: &DynamicImage, options| decode_all(photo, options).codes().len();
         assert_eq!(
             [&thorough, &quick].map(|options| count(&image, options)),
             [1, 1]
@@ -1693,20 +1766,20 @@ mod tests {
     };
     const MESSAGE: [u8; 300] = [7; 300];
 
-    /// A sharp view of a symbol with [`MESSAGE`] in which `share` of the modules, in percent,
+    /// A sharp view of a code with [`MESSAGE`] in which `share` of the squares, in percent,
     /// have a random color.
     fn scrambled_field(tables: &FormatTables, share: u64) -> Field {
         let config = QoolrConfig::new();
         let package = crate::encode::pack(&MESSAGE, false);
-        let symbol = encode_in_format(package, FORMAT, tables, &config);
-        let colors = symbol.palette().colors();
+        let code = encode_in_format(package, FORMAT, tables, &config);
+        let colors = code.palette().colors();
         clear_field(tables.side(), |row, column| {
             let random = mix(&[row as u64, column as u64]);
             let color = if random % 100 < share {
                 colors[(random % colors.len() as u64) as usize]
             } else {
-                let color = symbol.module_color(row, column);
-                color.expect("there is no mask")
+                let color = code.square_color(row, column);
+                color.expect("the code has no shape")
             };
             color.map(|channel| f32::from(channel) / 255.0)
         })
@@ -1719,14 +1792,14 @@ mod tests {
     }
 
     fn assert_is_message(reading: Option<FrameReading>) {
-        let reading = reading.expect("the symbol is readable");
+        let reading = reading.expect("the code is readable");
         assert_eq!(reading.format, FORMAT);
         let package = reading.package.expect("the content type is known");
         assert_eq!(package.stream, MESSAGE);
     }
 
     #[test]
-    fn clear_symbols_need_one_round() {
+    fn clear_codes_need_one_round() {
         let tables = FormatTables::shared(FORMAT);
         let field = scrambled_field(&tables, 0);
         let mut reader = Reader::new(vec![&field], FORMAT, &tables);
@@ -1734,22 +1807,22 @@ mod tests {
         assert_eq!(reader.rounds, 1);
     }
 
-    /// A photo of a symbol with [`MESSAGE`] in which every third module outside
+    /// A photo of a code with [`MESSAGE`] in which every third square outside
     /// the anchors has a random color.
     fn scrambled_photo() -> DynamicImage {
         const PIXELS: u32 = 3;
         let config = QoolrConfig::new().with_compression(false);
-        let symbol = crate::encode::encode_bytes(&MESSAGE, &config).expect("the message is short");
-        let drawing = symbol.drawing().with_module_pixels(PIXELS);
+        let code = crate::encode::encode_bytes(&MESSAGE, &config).expect("the message is short");
+        let drawing = code.drawing().with_square_pixels(PIXELS);
         let mut image: RgbImage = drawing.to_image().expect("the image is small");
         let size = image.width();
         for (x, y, pixel) in image.enumerate_pixels_mut() {
-            let module = |pixel: u32| (pixel / PIXELS) as usize - 1;
+            let square = |pixel: u32| (pixel / PIXELS) as usize - 1;
             let is_inside = |pixel: u32| (PIXELS..size - PIXELS).contains(&pixel);
-            if !is_inside(x) || !is_inside(y) || Pitch::REGULAR.is_anchor(module(y), module(x)) {
+            if !is_inside(x) || !is_inside(y) || Pitch::REGULAR.is_anchor(square(y), square(x)) {
                 continue;
             }
-            let random = mix(&[module(x) as u64, module(y) as u64]);
+            let random = mix(&[square(x) as u64, square(y) as u64]);
             if random.is_multiple_of(3) {
                 pixel.0 = [8, 9, 10].map(|bit| (random >> bit & 1) as u8 * 255);
             }
@@ -1757,11 +1830,11 @@ mod tests {
         image.into()
     }
 
-    /// Calls `check` with a search for `max_symbols` in the scrambled photo, and the lattice of
-    /// its symbol.
-    fn with_lattice(max_symbols: usize, check: impl Fn(&Search, Lattice, Views)) {
+    /// Calls `check` with a search for `max_codes` in the scrambled photo, and the lattice of
+    /// its code.
+    fn with_lattice(max_codes: usize, check: impl Fn(&Search, Lattice, Views)) {
         let photo = scrambled_photo();
-        let options = DecodeOptions::new().with_max_symbols(max_symbols);
+        let options = DecodeOptions::new().with_max_codes(max_codes);
         let search = Search::new(&photo, 0, options);
         let image = &search.levels[0];
         let gray = luma(image);
@@ -1776,12 +1849,12 @@ mod tests {
     }
 
     #[test]
-    fn drawings_show_one_symbol_at_one_place() {
-        // The scrambled photo has three pixels per module and a margin of one.
+    fn drawings_show_one_code_at_one_place() {
+        // The scrambled photo has three pixels per square and a margin of one.
         const SIDE: usize = 58;
         with_lattice(1, |search, lattice, views| {
-            let guess = &whole_symbols(&lattice)[0];
-            let located = search.locate(&lattice, guess, views).expect("a symbol");
+            let guess = &whole_codes(&lattice)[0];
+            let located = search.locate(&lattice, guess, views).expect("a code");
             let size = Size::from_side(SIDE).expect("a supported size");
             assert_eq!(located.format.size, size);
             for (pixels, margin, suits, is_there) in [
@@ -1805,8 +1878,8 @@ mod tests {
     #[test]
     fn a_vain_glance_helps_the_full_reading() {
         with_lattice(1, |search, lattice, views| {
-            let Look::Unread(glimpse) = search.glance(&lattice, views) else {
-                panic!("the symbol is found, but not easy to read");
+            let Look::Unread(glimpse) = search.glance(&lattice, views, Pitches::Regular) else {
+                panic!("the code is found, but not easy to read");
             };
             let area = glimpse.located.view.corners;
             let mut lead = Lead {
@@ -1814,7 +1887,7 @@ mod tests {
                 glimpse: Some(glimpse),
             };
             let mut outcome = Outcome::default();
-            let read = search.read_symbol(&mut lead, views, &[], &mut outcome);
+            let read = search.read_code(&mut lead, views, &[], &mut outcome);
             assert_eq!(read, Some(area));
             assert!(lead.glimpse.is_none());
             assert_eq!(outcome.decoded[0].message(), MESSAGE);
@@ -1823,8 +1896,8 @@ mod tests {
 
     #[test]
     fn late_successes_ask_for_another_search() {
-        for (max_symbols, may_be_more) in [(1, false), (2, true)] {
-            with_lattice(max_symbols, |search, lattice, views| {
+        for (max_codes, may_be_more) in [(1, false), (2, true)] {
+            with_lattice(max_codes, |search, lattice, views| {
                 let doubtful = || vec![(vec![lattice.clone()], views)];
                 let mut found = Found::default();
                 assert_eq!(search.read_doubtful(doubtful(), &mut found), may_be_more);
@@ -1844,11 +1917,11 @@ mod tests {
 
         let mut second = Reader::new(vec![&field], FORMAT, &tables);
         let beliefs = first.decoder.beliefs().collect();
-        second.resume(
-            first.evidence.clone(),
+        second.resume(Learned {
+            evidence: first.evidence.clone(),
             beliefs,
-            vec![FORMAT, other_format()],
-        );
+            formats: vec![FORMAT, other_format()],
+        });
         assert_eq!(second.format, FORMAT);
         assert_eq!(second.rivals, [other_format()]);
         assert_eq!(second.beliefs, first.beliefs);
@@ -1947,7 +2020,7 @@ mod tests {
             square(425.0, 65.0, 470.0),
         ];
         assert_eq!(reading_ranks(&row), [2, 0, 1]);
-        // A stack of small symbols next to a large one.
+        // A stack of small codes next to a large one.
         let stack = [
             square(500.0, 210.0, 80.0),
             square(500.0, 320.0, 80.0),
@@ -1983,12 +2056,12 @@ mod tests {
         let mut package = crate::encode::pack(&[u8::MAX; 200], false);
         package.content_type.codec = crate::codec::Codec::Blocks;
         let config = QoolrConfig::new();
-        let symbol = crate::encode::encode_package(package, &config).expect("it fits");
-        let photo = symbol.drawing().to_image().expect("drawable").into();
+        let code = crate::encode::encode_package(package, &config).expect("it fits");
+        let photo = code.drawing().to_image().expect("drawable").into();
         assert_eq!(decode_image(&photo).err(), Some(QoolrError::Decompression));
         let found = decode_all(&photo, &DecodeOptions::new());
-        assert!(found.symbols().is_empty());
-        let errors = found.unreadable().iter().map(UnreadableSymbol::error);
+        assert!(found.codes().is_empty());
+        let errors = found.unreadable().iter().map(UnreadableCode::error);
         assert_eq!(errors.collect::<Vec<_>>(), [&QoolrError::Decompression]);
     }
 }

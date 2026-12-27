@@ -1,7 +1,7 @@
 //! Photo to messages.
 
 use qoolr::image::{DynamicImage, RgbaImage};
-use qoolr::{Corners, DecodeOptions, DecodedImage, DecodedSymbol, decode_all, open_image};
+use qoolr::{Corners, DecodeOptions, decode_all, open_image};
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -13,14 +13,14 @@ const MAX_MESSAGE_BYTES: usize = 4 << 20;
 /// A code that was read.
 #[wasm_bindgen]
 #[derive(Debug, Clone, PartialEq)]
-pub struct Code(DecodedSymbol);
+pub struct DecodedCode(qoolr::DecodedCode);
 
 #[wasm_bindgen]
-impl Code {
+impl DecodedCode {
     /// The message.
     #[wasm_bindgen(getter)]
     #[must_use]
-    pub fn bytes(&self) -> Vec<u8> {
+    pub fn message(&self) -> Vec<u8> {
         self.0.message().to_vec()
     }
 
@@ -56,16 +56,16 @@ impl Code {
 /// Everything found in one photo.
 #[wasm_bindgen]
 #[derive(Debug, Clone, PartialEq)]
-pub struct Reading {
+pub struct DecodedImage {
     width: u32,
     height: u32,
-    codes: Vec<Code>,
-    problems: Vec<String>,
-    unread_corners: Vec<f32>,
+    codes: Vec<DecodedCode>,
+    errors: Vec<String>,
+    unreadable_corners: Vec<f32>,
 }
 
 #[wasm_bindgen]
-impl Reading {
+impl DecodedImage {
     /// Width of the upright photo in pixels.
     #[wasm_bindgen(getter)]
     #[must_use]
@@ -82,53 +82,56 @@ impl Reading {
 
     /// Moves the codes that were read to JavaScript, in reading order.
     #[wasm_bindgen(js_name = takeCodes)]
-    pub fn take_codes(&mut self) -> Vec<Code> {
+    pub fn take_codes(&mut self) -> Vec<DecodedCode> {
         std::mem::take(&mut self.codes)
     }
 
-    /// Why other codes could not be read. If the photo shows several codes, each problem starts
+    /// Why other codes could not be read. If the photo shows several codes, each error starts
     /// with a number that goes on after those that were read.
     #[wasm_bindgen(getter)]
     #[must_use]
-    pub fn problems(&self) -> Vec<String> {
-        self.problems.clone()
+    pub fn errors(&self) -> Vec<String> {
+        self.errors.clone()
     }
 
     /// Corners of the codes that were found but not read: four pairs of x and y for each.
-    #[wasm_bindgen(getter, js_name = unreadCorners)]
+    #[wasm_bindgen(getter, js_name = unreadableCorners)]
     #[must_use]
-    pub fn unread_corners(&self) -> Vec<f32> {
-        self.unread_corners.clone()
+    pub fn unreadable_corners(&self) -> Vec<f32> {
+        self.unreadable_corners.clone()
     }
 }
 
-impl Reading {
+impl DecodedImage {
     /// Reads every code in `photo`.
     fn of(photo: &DynamicImage, is_quick: Option<bool>) -> Self {
         let found = match is_quick {
             Some(true) => decode_all(photo, &options().with_quick_search()),
             Some(false) | None => find(photo),
         };
-        let unread = found.unreadable();
-        let is_only_code = found.symbols().len() + unread.len() == 1;
-        let first_unread = found.symbols().len() + 1;
-        let problems = unread.iter().zip(first_unread..).map(|(place, number)| {
-            let problem = explain::decoding(place.error());
-            if is_only_code {
-                problem
-            } else {
-                format!("Code {number}: {problem}")
-            }
-        });
+        let unreadable = found.unreadable();
+        let is_only_code = found.codes().len() + unreadable.len() == 1;
+        let first_unreadable = found.codes().len() + 1;
+        let errors = unreadable
+            .iter()
+            .zip(first_unreadable..)
+            .map(|(place, number)| {
+                let error = explain::decoding(place.error());
+                if is_only_code {
+                    error
+                } else {
+                    format!("Code {number}: {error}")
+                }
+            });
         Self {
             width: photo.width(),
             height: photo.height(),
-            problems: problems.collect(),
-            unread_corners: unread
+            errors: errors.collect(),
+            unreadable_corners: unreadable
                 .iter()
                 .flat_map(|place| flat(place.corners()))
                 .collect(),
-            codes: found.into_symbols().into_iter().map(Code).collect(),
+            codes: found.into_codes().into_iter().map(DecodedCode).collect(),
         }
     }
 }
@@ -153,9 +156,9 @@ pub(crate) fn flat(corners: Corners) -> impl Iterator<Item = f32> {
 ///
 /// Fails if the file is no image or too large for the memory.
 #[wasm_bindgen]
-pub fn decode(file: &[u8], is_quick: Option<bool>) -> Result<Reading, JsError> {
+pub fn decode(file: &[u8], is_quick: Option<bool>) -> Result<DecodedImage, JsError> {
     let photo = open_image(file).map_err(explain::thrown(explain::picture))?;
-    Ok(Reading::of(&photo, is_quick))
+    Ok(DecodedImage::of(&photo, is_quick))
 }
 
 /// Reads every code in the pixels of a canvas, for instance a frame of a camera.
@@ -180,17 +183,17 @@ pub fn decode_pixels(
     width: u32,
     height: u32,
     is_quick: Option<bool>,
-) -> Result<Reading, JsError> {
+) -> Result<DecodedImage, JsError> {
     let length = u64::from(width) * u64::from(height) * 4;
     let photo = (pixels.len() as u64 == length)
         .then(|| RgbaImage::from_raw(width, height, pixels))
         .flatten()
         .ok_or_else(|| JsError::new("The number of pixels does not match the size."))?;
-    Ok(Reading::of(&photo.into(), is_quick))
+    Ok(DecodedImage::of(&photo.into(), is_quick))
 }
 
 /// Every code in `photo`.
-pub(crate) fn find(photo: &DynamicImage) -> DecodedImage {
+pub(crate) fn find(photo: &DynamicImage) -> qoolr::DecodedImage {
     decode_all(photo, &options())
 }
 

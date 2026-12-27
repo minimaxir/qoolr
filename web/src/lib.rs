@@ -16,8 +16,9 @@ mod benches;
 #[cfg(all(test, feature = "stress"))]
 mod tests;
 
-pub use decoder::{Code, Reading, decode, decode_pixels};
+pub use decoder::{DecodedCode, DecodedImage, decode, decode_pixels};
 pub use encoder::Encoder;
+use encoder::{ORDER_STEPS, ordered};
 #[cfg(feature = "stress")]
 pub use stress::{Condition, Severity, StressTest, Trial};
 
@@ -30,12 +31,12 @@ fn start() {
     console_error_panic_hook::set_once();
 }
 
-/// Evenly spaced colors of a palette for menus.
+/// Colors that codes with a palette have, for menus.
 ///
 /// # Arguments
 ///
 /// * `name` - Name of a gradient, theme or categorical palette.
-/// * `count` - Number of colors, at least 2. Categorical palettes ignore it.
+/// * `count` - Number of colors: 2, 4, 8 or 16.
 ///
 /// # Returns
 ///
@@ -43,8 +44,9 @@ fn start() {
 #[wasm_bindgen(js_name = paletteSamples)]
 #[must_use]
 pub fn palette_samples(name: &str, count: usize) -> Vec<String> {
-    let colors = Palette::samples(name, count).unwrap_or_default();
-    colors.into_iter().map(hex).collect()
+    let line = Palette::samples(name, ORDER_STEPS).unwrap_or_default();
+    let palette = format!("{name}{count}").parse::<Palette>();
+    palette.map_or_else(|_| Vec::new(), |palette| ordered(&palette, &line))
 }
 
 /// Color as CSS understands it.

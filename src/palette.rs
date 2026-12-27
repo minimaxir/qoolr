@@ -1,4 +1,4 @@
-//! Colors a symbol can be drawn in. Only the encoder knows them: the decoder learns the
+//! Colors a code can be drawn in. Only the encoder knows them: the decoder learns the
 //! colors of each photo from the pilots.
 
 use std::str::FromStr;
@@ -113,12 +113,18 @@ const THEMES: [(&str, &[u32]); 10] = [
     ),
 ];
 
+/// Paper, the solid process inks, and the overprints of two of them, from the cheapest to print to
+/// the most expensive one: white, black, cyan, magenta, yellow, red, green and blue.
+const INKS: [u32; 8] = [
+    0xffffff, 0x000000, 0x00aeef, 0xec008c, 0xfff200, 0xed1c24, 0x00a651, 0x2e3192,
+];
+
 /// Every categorical [`colorous`] palette.
 const CATEGORIES: [(&str, &[colorous::Color]); 10] = by_name![
     ACCENT, CATEGORY10, DARK2, PAIRED, PASTEL1, PASTEL2, SET1, SET2, SET3, TABLEAU10,
 ];
 
-/// Colors used to draw a symbol.
+/// Colors used to draw a code.
 ///
 /// # Examples
 ///
@@ -158,19 +164,51 @@ impl Palette {
         ])
     }
 
-    /// Black, green, magenta and white: two bits per module, for small or blurry photos.
+    /// Black, green, magenta and white: two bits per square, for small or blurry photos.
     #[must_use]
     pub fn rgb4() -> Self {
         Self::from_table(&[0x000000, 0xffffff, 0xff00ff, 0x00ff00])
     }
 
-    /// Two levels of red and blue and four levels of green: four bits per module.
+    /// Two levels of red and blue and four levels of green: four bits per square.
     #[must_use]
     pub fn rgb16() -> Self {
         Self::from_table(&[
             0x000000, 0x0000ff, 0x00ff00, 0x00ffff, 0xff0000, 0xff00ff, 0xffff00, 0xffffff,
             0x005e00, 0x005eff, 0x00b200, 0x00b2ff, 0xff5e00, 0xff5eff, 0xffb200, 0xffb2ff,
         ])
+    }
+
+    /// Solid printing inks, which are cheap to print on packaging because none of them needs a
+    /// halftone.
+    ///
+    /// Two colors are white and black, four add cyan and magenta, and eight add yellow and the
+    /// overprints red (magenta and yellow), green (cyan and yellow) and blue (cyan and magenta).
+    /// White is the bare paper.
+    ///
+    /// Images store them as RGB. The print shop has to assign the inks, because an automatic
+    /// conversion mixes every color, even black, from several inks.
+    ///
+    /// # Arguments
+    ///
+    /// * `bits` - Bits per square from 1 to 3, which gives 2 to 8 colors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QoolrError::InvalidPalette`] if `bits` is out of range.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let cyan = [0x00, 0xae, 0xef];
+    /// assert!(qoolr::Palette::cmyk(2)?.colors().contains(&cyan));
+    /// # Ok::<(), qoolr::QoolrError>(())
+    /// ```
+    pub fn cmyk(bits: usize) -> QoolrResult<Self> {
+        match bits {
+            1..=3 => Self::choose(from_hexes(&INKS[..1 << bits]), bits),
+            _ => invalid("cmyk has 2, 4 or 8 colors"),
+        }
     }
 
     /// Picks the most distinguishable colors of a [`colorous`] gradient.
@@ -184,7 +222,7 @@ impl Palette {
     /// # Arguments
     ///
     /// * `gradient` - Any continuous gradient.
-    /// * `bits` - Bits per module from 1 to 4, which gives 2 to 16 colors.
+    /// * `bits` - Bits per square from 1 to 4, which gives 2 to 16 colors.
     ///
     /// # Errors
     ///
@@ -211,7 +249,7 @@ impl Palette {
         Self::choose_along(between(stops, GRADIENT_STEPS), bits)
     }
 
-    /// Uses the given colors in any order.
+    /// Uses the given colors in any order. Repeated ones count once.
     ///
     /// Of a list whose length is not a power of two, or of more than 16 colors, the most
     /// distinguishable 2, 4, 8 or 16 are used. Contrast is extended as in
@@ -222,24 +260,27 @@ impl Palette {
     /// Returns [`QoolrError::InvalidPalette`] if there are fewer than 2 or more than 512
     /// colors, or if the colors are too similar.
     pub fn from_colors(colors: &[[u8; 3]]) -> QoolrResult<Self> {
-        let Some(bits) = colors.len().checked_ilog2() else {
-            return invalid("a palette needs at least two colors");
+        let mut colors = colors.to_vec();
+        colors.sort_unstable();
+        colors.dedup();
+        let Some(bits) = colors.len().checked_ilog2().filter(|&bits| bits > 0) else {
+            return invalid("a palette needs at least two different colors");
         };
         if colors.len() > MAX_CANDIDATES {
             return invalid("a list may have at most 512 colors");
         }
-        Self::choose(colors.to_vec(), (bits as usize).min(MAX_BITS))
+        Self::choose(colors, (bits as usize).min(MAX_BITS))
     }
 
-    /// Picks the most distinguishable colors of `picture`, which suits symbols that show it.
+    /// Picks the most distinguishable colors of `picture`, which suits codes that show it.
     ///
-    /// The colors are closer together than those of [`Palette::rgb8`], so the symbol needs
+    /// The colors are closer together than those of [`Palette::rgb8`], so the code needs
     /// better photos. Contrast is extended as in [`Palette::gradient`].
     ///
     /// # Arguments
     ///
     /// * `picture` - Its transparent parts are ignored.
-    /// * `bits` - Bits per module from 1 to 4, which gives 2 to 16 colors.
+    /// * `bits` - Bits per square from 1 to 4, which gives 2 to 16 colors.
     ///
     /// # Errors
     ///
@@ -278,7 +319,8 @@ impl Palette {
         let gradients = GRADIENTS.iter().map(|(name, _)| *name);
         let themes = THEMES.iter().map(|(name, _)| *name);
         let categories = CATEGORIES.iter().map(|(name, _)| *name);
-        std::iter::once("RGB")
+        ["RGB", "CMYK"]
+            .into_iter()
             .chain(themes)
             .chain(gradients)
             .chain(categories)
@@ -287,14 +329,14 @@ impl Palette {
 
     /// Evenly spaced colors of a named palette, for example to show it in a menu.
     ///
-    /// These are the original colors in their original order. A symbol uses the most
+    /// These are the original colors in their original order. A code uses the most
     /// distinguishable of them, with more contrast where necessary.
     ///
     /// # Arguments
     ///
     /// * `name` - One of [`Palette::names`], without a number of colors.
-    /// * `count` - Number of colors, at least 2. `rgb` has 8, categorical palettes have at
-    ///   most 12, and both ignore it.
+    /// * `count` - Number of colors, at least 2. `rgb` and `cmyk` have 8, categorical palettes have
+    ///   at most 12, and all of them ignore it.
     ///
     /// # Returns
     ///
@@ -324,11 +366,14 @@ impl Palette {
         if name == "rgb" {
             return Some(Self::rgb8().colors().to_vec());
         }
+        if name == "cmyk" {
+            return Some(from_hexes(&INKS));
+        }
         let (_, colors) = CATEGORIES.iter().find(|(known, _)| is_named(known))?;
         Some(colors.iter().map(|color| color.into_array()).collect())
     }
 
-    /// Bits stored in each module.
+    /// Bits stored in each square.
     #[must_use]
     pub fn bits(&self) -> usize {
         self.bits
@@ -338,6 +383,26 @@ impl Palette {
     #[must_use]
     pub fn colors(&self) -> &[[u8; 3]] {
         &self.colors[..1 << self.bits]
+    }
+
+    /// Says which colors are used if they are not exactly those that were `listed`.
+    #[cfg(any(feature = "cli", feature = "python"))]
+    pub(crate) fn describe_changes(&self, listed: &[Srgb]) -> Option<String> {
+        let colors = self.colors();
+        let is_same = colors.iter().all(|color| listed.contains(color))
+            && listed.iter().all(|color| colors.contains(color));
+        if is_same {
+            return None;
+        }
+        let names = colors
+            .iter()
+            .map(|[red, green, blue]| format!("#{red:02x}{green:02x}{blue:02x}"))
+            .collect::<Vec<_>>();
+        Some(format!(
+            "the code uses {} and not exactly your colors, because it needs 2, 4, 8 or 16 that \
+             are easy to tell apart",
+            names.join(", ")
+        ))
     }
 
     /// Color drawn for `label`.
@@ -420,6 +485,9 @@ impl FromStr for Palette {
             Some(4) => return Ok(Self::rgb16()),
             _ => {}
         }
+        if let Some(bits) = bits_after("CMYK") {
+            return Self::cmyk(bits);
+        }
         for (name, stops) in THEMES {
             if let Some(bits) = bits_after(name) {
                 return Self::from_stops(&from_hexes(stops), bits);
@@ -432,6 +500,9 @@ impl FromStr for Palette {
         }
         for (name, colors) in CATEGORIES {
             if let Some(bits) = bits_after(name) {
+                if colors.len() < 1 << bits {
+                    return invalid("it has fewer colors than that");
+                }
                 let colors = colors.iter().map(|color| color.into_array()).collect();
                 return Self::choose(colors, bits);
             }
@@ -620,6 +691,23 @@ mod tests {
     }
 
     #[test]
+    fn cmyk_uses_the_cheapest_inks_unchanged() {
+        for bits in 1..=3 {
+            let palette = Palette::cmyk(bits).expect("enough inks");
+            let mut colors = palette.colors().to_vec();
+            let mut inks = from_hexes(&INKS[..1 << bits]);
+            colors.sort_unstable();
+            inks.sort_unstable();
+            assert_eq!(colors, inks);
+            assert_eq!(format!("CMYK {}", 1 << bits).parse(), Ok(palette));
+        }
+        for bits in [0, 4] {
+            assert!(Palette::cmyk(bits).is_err(), "{bits}");
+        }
+        assert!("cmyk16".parse::<Palette>().is_err());
+    }
+
+    #[test]
     fn color_lists_parse() {
         let colors = [[20, 24, 60], [200, 40, 90], [255, 140, 90], [255, 240, 220]];
         let palette = "#14183c, #C8285a,ff8c5a,#fff0dc".parse::<Palette>();
@@ -627,6 +715,12 @@ mod tests {
         for text in ["#14183c,", "#14183c,#+8285a", "#14183c,#fff"] {
             assert!(text.parse::<Palette>().is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn repeated_colors_count_once() {
+        let repeated = Palette::from_colors(&[[0; 3], [255; 3], [255; 3], [255; 3]]);
+        assert_eq!(repeated, Palette::from_colors(&[[0; 3], [255; 3]]));
     }
 
     #[test]
@@ -645,7 +739,7 @@ mod tests {
 
     #[test]
     fn unusable_lists_are_refused() {
-        for colors in [&[][..], &[[0; 3]], &[[0; 3], [255; 3], [255; 3], [255; 3]]] {
+        for colors in [&[][..], &[[0; 3]], &[[0; 3], [0; 3]]] {
             assert!(Palette::from_colors(colors).is_err());
         }
         assert!(Palette::from_colors(&[[0; 3]; MAX_CANDIDATES + 1]).is_err());

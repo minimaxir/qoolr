@@ -8,7 +8,7 @@ license = "MIT"
 readme = "README.md"
 keywords = ["qrcode", "barcode", "image", "ldpc", "color"]
 categories = ["multimedia::images", "encoding", "command-line-utilities"]
-exclude = ["/docs", "/notebooks", "/npm", "/web"]
+exclude = ["/demo", "/docs", "/notebooks", "/npm", "/web"]
 
 [workspace]
 members = ["web"]
@@ -34,16 +34,18 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 itoa = "1.0"
 # Error type.
 thiserror = "2.0"
-# Icons that shape symbols.
+# Icons that codes can take the shape of.
 icon-to-image = { version = "0.3", default-features = false, optional = true }
 # Small WebP files.
 webp = { version = "0.3", default-features = false, optional = true }
 # Command-line interface.
 anyhow = { version = "1.0", optional = true }
 clap = { version = "4.5", features = ["derive"], optional = true }
+console = { version = "0.16", default-features = false, optional = true }
 indicatif = { version = "0.18", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
+strsim = { version = "0.11", optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", optional = true }
 # Python package.
@@ -64,7 +66,7 @@ jpeg-encoder = "0.6"
 serde_json = "1.0"
 
 [[bench]]
-name = "symbols"
+name = "codes"
 harness = false
 
 [[bin]]
@@ -74,7 +76,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-# Masks in the shape of Font Awesome icons.
+# Shapes of Font Awesome icons.
 icons = ["dep:icon-to-image"]
 # WebP files, written by libwebp. Needs a C compiler.
 webp = ["dep:webp"]
@@ -83,9 +85,11 @@ cli = [
     "webp",
     "dep:anyhow",
     "dep:clap",
+    "dep:console",
     "dep:indicatif",
     "dep:serde",
     "dep:serde_json",
+    "dep:strsim",
     "dep:tracing",
     "dep:tracing-subscriber",
 ]

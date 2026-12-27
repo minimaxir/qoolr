@@ -1,9 +1,9 @@
-//! Geometry of a symbol: which module is an anchor, a pilot, or data.
+//! Geometry of a code: which square is an anchor, a pilot, or data.
 //!
-//! A symbol is a square lattice of tiles. Every lattice corner holds an *anchor*, a
-//! 4x4-module dark-and-light crossing that is easy to find at any angle and never looks
+//! A code is a square lattice of tiles. Every lattice corner holds an *anchor*, a
+//! 4x4-square dark-and-light crossing that is easy to find at any angle and never looks
 //! like data for long. There are no privileged corners: any handful of anchors locates
-//! the symbol. The direction of each crossing carries one bit, and the bits together
+//! the code. The direction of each crossing carries one bit, and the bits together
 //! spell the format and give the orientation.
 //!
 //! Sparse pilots between the anchors let the receiver learn the colors, blur and
@@ -14,25 +14,25 @@ use std::ops::RangeInclusive;
 use crate::hash::mix;
 use crate::ldpc::{BLOCK_COLUMNS, MIN_PLAIN_COLUMNS, least_info_columns};
 
-/// Modules between neighboring anchors of all but the three smallest symbols.
+/// Squares between neighboring anchors of all but the three smallest codes.
 pub(crate) const TILE: usize = 18;
-/// Side of an anchor in modules; each of its four quadrants is half as wide.
+/// Side of an anchor in squares; each of its four quadrants is half as wide.
 pub(crate) const ANCHOR: usize = 4;
-/// Modules between neighboring symbols on a sheet, if each keeps its margin of one module. The
-/// next symbol's anchors then lie six modules from those of this one, a third of a lattice step,
+/// Squares between neighboring codes on a sheet, if each keeps its margin of one square. The
+/// next code's anchors then lie six squares from those of this one, a third of a lattice step,
 /// and are not mistaken for more of them.
 pub(crate) const SHEET_GAP: usize = 2;
-/// Most bits carried by one module.
+/// Most bits carried by one square.
 pub(crate) const MAX_BITS: usize = 4;
-/// Most colors in one symbol.
+/// Most colors in one code.
 pub(crate) const MAX_COLORS: usize = 1 << MAX_BITS;
 /// Most tiles per side.
 pub(crate) const MAX_TILES: usize = 32;
-/// Tiles per side of the four smallest symbols, which differ in the pitch of their anchors.
+/// Tiles per side of the four smallest codes, which differ in the pitch of their anchors.
 const COMPACT_TILES: usize = 2;
 /// Number of supported sizes.
 const SIZE_COUNT: usize = Pitch::ALL.len() + MAX_TILES - COMPACT_TILES;
-/// Supported sizes in modules per side, without margin: 22, 28, 34, 40, and from 58 to 580 in
+/// Supported sizes in squares per side, without margin: 22, 28, 34, 40, and from 58 to 580 in
 /// steps of 18.
 pub const SIDES: [usize; SIZE_COUNT] = {
     let mut sides = [0; SIZE_COUNT];
@@ -51,9 +51,9 @@ pub(crate) const INFO_COLUMNS: RangeInclusive<usize> = 1..=43;
 pub(crate) const RATE_COUNT: usize = 16;
 /// Data columns of the first of these rates.
 const FIRST_RATE: usize = 8;
-/// Most modules per side of a block with one pilot.
+/// Most squares per side of a block with one pilot.
 pub(crate) const MAX_PILOT_BLOCK: usize = 6;
-/// Anchors of compact symbols by pitch and bits per module, one bit each. No two of these patterns
+/// Anchors of compact codes by pitch and bits per square, one bit each. No two of these patterns
 /// look alike, however they are turned, mirrored or inverted, and those of one pitch differ in at
 /// least two anchors.
 const COMPACT_SIGNS: [[u16; MAX_BITS]; Pitch::ALL.len()] = [
@@ -71,17 +71,17 @@ pub(crate) const fn light_label(bits: usize) -> u8 {
     [0, 0b1, 0b1, 0b111, 0b111][bits]
 }
 
-/// Modules between neighboring anchors.
+/// Squares between neighboring anchors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Pitch(usize);
 
 impl Pitch {
-    /// The pitch of symbols of any number of tiles.
+    /// The pitch of codes of any number of tiles.
     pub(crate) const REGULAR: Self = Self(TILE);
     /// Every pitch, smallest first.
     pub(crate) const ALL: [Self; 4] = [Self(9), Self(12), Self(15), Self::REGULAR];
 
-    pub(crate) const fn modules(self) -> usize {
+    pub(crate) const fn squares(self) -> usize {
         self.0
     }
 
@@ -90,13 +90,13 @@ impl Pitch {
         (self.0 - Self::ALL[0].0) / (Self::ALL[1].0 - Self::ALL[0].0)
     }
 
-    /// Side of the blocks with one pilot each, in modules. The smallest symbols need more pilots
+    /// Side of the blocks with one pilot each, in squares. The smallest codes need more pilots
     /// for their size.
     pub(crate) const fn pilot_block(self) -> usize {
         if self.0 == TILE { MAX_PILOT_BLOCK } else { 3 }
     }
 
-    /// Numbers of tiles per side that symbols with this pitch may have.
+    /// Numbers of tiles per side that codes with this pitch may have.
     pub(crate) const fn tiles(self) -> RangeInclusive<usize> {
         COMPACT_TILES..=if self.0 == TILE {
             MAX_TILES
@@ -105,12 +105,12 @@ impl Pitch {
         }
     }
 
-    /// Blocks with one pilot each per side of the largest symbol with this pitch.
+    /// Blocks with one pilot each per side of the largest code with this pitch.
     pub(crate) const fn blocks_per_side(self) -> usize {
         self.largest().side().div_ceil(self.pilot_block())
     }
 
-    /// The largest symbol with this pitch.
+    /// The largest code with this pitch.
     pub(crate) const fn largest(self) -> Size {
         Size {
             tiles: *self.tiles().end(),
@@ -118,13 +118,33 @@ impl Pitch {
         }
     }
 
-    /// True if the module at `(row, column)` belongs to an anchor.
+    /// True if the square at `(row, column)` belongs to an anchor.
     pub(crate) const fn is_anchor(self, row: usize, column: usize) -> bool {
         row % self.0 < ANCHOR && column % self.0 < ANCHOR
     }
 
-    /// Role of the module at `(row, column)`, or `None` if it carries data.
-    fn known_module(self, row: usize, column: usize) -> Option<Known> {
+    /// True if a corner of the anchor square at `(row, column)` lies inside or on a side of the
+    /// anchor's quadrant, or in the middle of the anchor, where two quadrants meet.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_bottom`, `is_right` - Which corner of the square is meant.
+    pub(crate) const fn is_joined(
+        self,
+        (row, column): (usize, usize),
+        (is_bottom, is_right): (bool, bool),
+    ) -> bool {
+        const MIDDLE: usize = ANCHOR / 2;
+        let (down, across) = (
+            row % self.0 + is_bottom as usize,
+            column % self.0 + is_right as usize,
+        );
+        let is_quadrant_corner = down.is_multiple_of(MIDDLE) && across.is_multiple_of(MIDDLE);
+        self.is_anchor(row, column) && (!is_quadrant_corner || (down == MIDDLE && across == MIDDLE))
+    }
+
+    /// Role of the square at `(row, column)`, or `None` if it carries data.
+    fn known_square(self, row: usize, column: usize) -> Option<Known> {
         if self.is_anchor(row, column) {
             let on_diagonal = (row % self.0 < ANCHOR / 2) == (column % self.0 < ANCHOR / 2);
             return Some(Known::Anchor { on_diagonal });
@@ -134,11 +154,11 @@ impl Pitch {
         ((row, column) == (pilot.row, pilot.column)).then_some(Known::Pilot { cycle: pilot.cycle })
     }
 
-    /// The pilot of one block of modules.
+    /// The pilot of one block of squares.
     ///
-    /// Positions depend only on the distance from the symbol's top-left corner, so they can
+    /// Positions depend only on the distance from the code's top-left corner, so they can
     /// be checked before the format is certain. The labels show the receiver every color about
-    /// equally often, even in the smallest symbol, where anchors cover half of the blocks.
+    /// equally often, even in the smallest code, where anchors cover half of the blocks.
     pub(crate) fn pilot_in_block(self, block_row: usize, block_column: usize) -> Pilot {
         let block = self.pilot_block();
         let key = mix(&[0x40, block_row as u64, block_column as u64]);
@@ -152,7 +172,7 @@ impl Pitch {
     }
 }
 
-/// Size of a symbol.
+/// Size of a code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Size {
     /// Tiles per side.
@@ -191,12 +211,19 @@ impl Size {
         (0..SIZE_COUNT).map(Self::nth)
     }
 
-    /// The size with this many modules per side, if it is supported.
+    /// The size with this many squares per side, if it is supported.
     pub(crate) fn from_side(side: usize) -> Option<Self> {
         SIDES.binary_search(&side).ok().map(Self::nth)
     }
 
-    /// Modules per side, without margin.
+    /// Tells by its row-major index if a square belongs to an anchor, in a code with this many
+    /// squares per side.
+    pub(crate) fn anchor_test(side: usize) -> impl Fn(usize) -> bool + Copy {
+        let pitch = Self::from_side(side).map(|size| size.pitch);
+        move |square| pitch.is_some_and(|pitch| pitch.is_anchor(square / side, square % side))
+    }
+
+    /// Squares per side, without margin.
     pub(crate) const fn side(self) -> usize {
         self.pitch.0 * self.tiles + ANCHOR
     }
@@ -211,14 +238,14 @@ impl Size {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Format {
     pub(crate) size: Size,
-    /// Bits per module, from 1 to [`MAX_BITS`].
+    /// Bits per square, from 1 to [`MAX_BITS`].
     pub(crate) bits: usize,
     /// Code rate in 48ths, in [`INFO_COLUMNS`].
     pub(crate) info_columns: usize,
 }
 
 impl Format {
-    /// Circulant size of the code that fills the symbol.
+    /// Circulant size of the LDPC code that fills the color code.
     pub(crate) fn lift(self) -> usize {
         lift(self.size, self.bits)
     }
@@ -292,7 +319,7 @@ impl Format {
     }
 }
 
-/// A module whose label is known in advance.
+/// A square whose label is known in advance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Pilot {
     pub(crate) row: usize,
@@ -302,13 +329,13 @@ pub(crate) struct Pilot {
 }
 
 impl Pilot {
-    /// Label of this pilot in a symbol with `2^bits` colors.
+    /// Label of this pilot in a code with `2^bits` colors.
     pub(crate) fn label(self, bits: usize) -> u8 {
         self.cycle % (1 << bits)
     }
 }
 
-/// Up to about `limit` pilots spread evenly over a symbol.
+/// Up to about `limit` pilots spread evenly over a code.
 pub(crate) fn sample_pilots(size: Size, limit: usize) -> impl Iterator<Item = Pilot> {
     let (side, pitch) = (size.side(), size.pitch);
     let blocks = side.div_ceil(pitch.pilot_block());
@@ -327,41 +354,41 @@ pub(crate) fn sample_pilots(size: Size, limit: usize) -> impl Iterator<Item = Pi
         })
 }
 
-/// Pilots of a symbol of every size.
+/// Pilots of a code of every size.
 const PILOT_COUNTS: [u16; SIZE_COUNT] = [
     32, 71, 110, 37, 82, 143, 224, 322, 442, 561, 715, 883, 1057, 1257, 1478, 1708, 1965, 2234,
     2520, 2822, 3138, 3485, 3827, 4209, 4592, 5002, 5429, 5868, 6320, 6792, 7287, 7799, 8311, 8865,
 ];
 
-/// Circulant size of the code that fills a symbol with `bits` bits per module.
+/// Circulant size of the LDPC code that fills a color code with `bits` bits per square.
 pub(crate) fn lift(size: Size, bits: usize) -> usize {
     let anchors = (ANCHOR * (size.tiles + 1)).pow(2);
     let pilots = usize::from(PILOT_COUNTS[size.index()]);
     (size.side().pow(2) - anchors - pilots) * bits / BLOCK_COLUMNS
 }
 
-/// Role of a module that does not carry data.
+/// Role of a square that does not carry data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Known {
     Anchor { on_diagonal: bool },
     Pilot { cycle: u8 },
 }
 
-/// Module roles for one symbol size.
+/// Square roles for one code size.
 #[derive(Debug, Clone)]
 pub(crate) struct Layout {
     size: Size,
     known: Vec<Option<Known>>,
-    /// Row-major indices of the data modules.
+    /// Row-major indices of the data squares.
     data: Vec<u32>,
 }
 
 impl Layout {
-    /// Computes the layout for a symbol of some `size`.
+    /// Computes the layout for a code of some `size`.
     pub(crate) fn new(size: Size) -> Self {
         let side = size.side();
         let known = (0..side * side)
-            .map(|index| size.pitch.known_module(index / side, index % side))
+            .map(|index| size.pitch.known_square(index / side, index % side))
             .collect::<Vec<_>>();
         let data = (0..side * side)
             .filter(|&index| known[index].is_none())
@@ -370,19 +397,19 @@ impl Layout {
         Self { size, known, data }
     }
 
-    /// Modules per side.
+    /// Squares per side.
     pub(crate) fn side(&self) -> usize {
         self.size.side()
     }
 
-    /// Row-major indices of the data modules, in slot order.
-    pub(crate) fn data_modules(&self) -> &[u32] {
+    /// Row-major indices of the data squares, in slot order.
+    pub(crate) fn data_squares(&self) -> &[u32] {
         &self.data
     }
 
-    /// Known label of every module under `format`; data modules are `None`.
+    /// Known label of every square under `format`; data squares are `None`.
     pub(crate) fn reference_labels(&self, format: Format) -> Vec<Option<u8>> {
-        let (side, pitch) = (self.side(), self.size.pitch.modules());
+        let (side, pitch) = (self.side(), self.size.pitch.squares());
         self.known
             .iter()
             .enumerate()
@@ -404,7 +431,7 @@ impl Layout {
     }
 }
 
-/// Puts `places`, those of all bits in the order of the data modules, into the order of the
+/// Puts `places`, those of all bits in the order of the data squares, into the order of the
 /// code bits.
 ///
 /// A pseudo-random shuffle, so a scratch or glare spot touches every part of the
@@ -416,7 +443,7 @@ pub(crate) fn interleave<T>(tiles: usize, places: &mut [T]) {
     }
 }
 
-/// Pseudo-random bits XORed onto the slots so any payload looks colorful. They are the same
+/// Pseudo-random bits XORed onto the slots so any message looks colorful. They are the same
 /// for all code rates.
 pub(crate) fn scramble_bits(format: Format, count: usize) -> impl Iterator<Item = u8> {
     (0..count.div_ceil(64) as u64)
@@ -435,9 +462,32 @@ mod tests {
     fn overhead_stays_below_a_tenth() {
         for tiles in [6, 10, 16] {
             let layout = Layout::new(Size::regular(tiles));
-            let share = layout.data_modules().len() as f32 / (layout.side() * layout.side()) as f32;
+            let share = layout.data_squares().len() as f32 / (layout.side() * layout.side()) as f32;
             assert!(share > 0.9, "{tiles} tiles leave only {share} for data");
         }
+    }
+
+    #[test]
+    fn anchor_quadrants_are_joined_in_the_middle_only() {
+        let pitch = Pitch::REGULAR;
+        let joined = |row, column| {
+            [(false, false), (false, true), (true, false), (true, true)]
+                .map(|corner| pitch.is_joined((row, column), corner))
+        };
+        for origin in [0, pitch.squares()] {
+            assert_eq!(joined(origin, origin), [false, true, true, true]);
+            assert_eq!(joined(origin + 1, origin + 1), [true; 4]);
+            assert_eq!(joined(origin, origin + 2), [false, true, true, true]);
+            assert_eq!(joined(origin, origin + ANCHOR), [false; 4]);
+        }
+    }
+
+    #[test]
+    fn anchors_are_told_by_index() {
+        let is_anchor = Size::anchor_test(58);
+        assert!(is_anchor(0) && is_anchor(3 * 58 + 3) && is_anchor(58 * 58 - 1));
+        assert!(!is_anchor(4) && !is_anchor(4 * 58));
+        assert!(!Size::anchor_test(57)(0));
     }
 
     #[test]
@@ -447,9 +497,9 @@ mod tests {
     }
 
     #[test]
-    fn codes_fill_all_data_modules() {
+    fn codes_fill_all_data_squares() {
         for size in Size::all() {
-            let bits = Layout::new(size).data_modules().len() * 3;
+            let bits = Layout::new(size).data_squares().len() * 3;
             assert_eq!(lift(size, 3), bits / BLOCK_COLUMNS, "{size:?}");
         }
     }
@@ -502,7 +552,7 @@ mod tests {
                 let least = counts.iter().min();
                 assert!(
                     least.is_some_and(|&least| 2 * least >= mean),
-                    "{} modules: {counts:?}",
+                    "{} squares: {counts:?}",
                     size.side()
                 );
             }
@@ -510,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn compact_symbols_tell_their_format_and_orientation() {
+    fn compact_codes_tell_their_format_and_orientation() {
         let formats = Size::all()
             .filter(|size| size.is_compact())
             .flat_map(|size| (1..=MAX_BITS).flat_map(move |bits| Format::distinct(size, bits)));
@@ -561,7 +611,7 @@ mod tests {
         for alternative in format(40).alternatives() {
             assert_eq!(alternative.anchor_sign(2, 3), format(40).anchor_sign(2, 3));
         }
-        // The anchors of compact symbols say nothing about the rate.
+        // The anchors of compact codes say nothing about the rate.
         for format in Format::distinct(Size::nth(0), 1) {
             let rates = format.alternatives().map(|format| format.info_columns);
             assert!(rates.eq(least_info_columns(format.lift())..=43));

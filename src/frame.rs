@@ -29,7 +29,7 @@ use std::fmt;
 use crate::codec::{Codec, LastDigit};
 use crate::error::{QoolrError, QoolrResult};
 use crate::linear::{exp, ln};
-use crate::message::ByteCount;
+use crate::unpacked::ByteCount;
 
 const CHECKSUM_BYTES: usize = 4;
 /// Limits how much a mistaken start of the padding can harm.

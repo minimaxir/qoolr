@@ -105,8 +105,8 @@ fn is_even(values: impl ExactSizeIterator<Item = u8>) -> bool {
     let expected = values.len() as f64 / 256.0;
     let mut counts = [0_u32; 256];
     values.for_each(|value| counts[usize::from(value)] += 1);
-    let squares = counts.map(|count| (f64::from(count) - expected).powi(2));
-    (squares.iter().sum::<f64>() / expected - MEAN).abs() < TOLERANCE
+    let squared = counts.map(|count| (f64::from(count) - expected).powi(2));
+    (squared.iter().sum::<f64>() / expected - MEAN).abs() < TOLERANCE
 }
 
 /// Whether more groups of four bytes occur repeatedly than in random numbers.
@@ -134,16 +134,16 @@ fn min_stream_length(message_length: usize) -> usize {
 /// # Errors
 ///
 /// Returns [`QoolrError::Decompression`] for an invalid stream and
-/// [`QoolrError::MessageTooLarge`] if the message exceeds `limit`.
+/// [`QoolrError::LimitExceeded`] if the message exceeds `limit`.
 pub(crate) fn decompress(codec: Codec, stream: &[u8], limit: usize) -> QoolrResult<Vec<u8>> {
     match codec {
-        Codec::Stored if stream.len() > limit => Err(QoolrError::MessageTooLarge { limit }),
+        Codec::Stored if stream.len() > limit => Err(QoolrError::LimitExceeded { limit }),
         Codec::Stored => Ok(stream.to_vec()),
         Codec::Mixed(digit) => decompress_message(digit, stream, limit),
         Codec::Blocks => {
             let (length, blocks) = read_leb128(stream).ok_or(QoolrError::Decompression)?;
             if length > limit {
-                return Err(QoolrError::MessageTooLarge { limit });
+                return Err(QoolrError::LimitExceeded { limit });
             }
             if min_stream_length(length) > stream.len() {
                 return Err(QoolrError::Decompression);
@@ -191,7 +191,7 @@ fn decompress_message(digit: LastDigit, stream: &[u8], limit: usize) -> QoolrRes
                 zeros += 1;
             }
             if message.len() == limit {
-                return Err(QoolrError::MessageTooLarge { limit });
+                return Err(QoolrError::LimitExceeded { limit });
             }
             if message.len() == FREE_BYTES {
                 return Err(QoolrError::Decompression);
@@ -504,7 +504,7 @@ mod tests {
         assert!(length <= 2 * BLOCK_BYTES / MAX_EXPANSION);
     }
 
-    /// Any change of the predictions would make existing symbols unreadable.
+    /// Any change of the predictions would make existing codes unreadable.
     #[test]
     fn streams_never_change() {
         let mut message = b"Gate 12, seat 31A;\tboarding 18:45\r\n<ok/>\n".repeat(3);
@@ -522,7 +522,7 @@ mod tests {
         let (codec, stream) = compress(&[0; 100_000]);
         assert_eq!(
             decompress(codec, &stream, 99_999),
-            Err(QoolrError::MessageTooLarge { limit: 99_999 })
+            Err(QoolrError::LimitExceeded { limit: 99_999 })
         );
     }
 
@@ -559,8 +559,7 @@ mod tests {
             for digit in [0, 30, 60].map(LastDigit) {
                 let message = decompress(Codec::Mixed(digit), &body, 20_000);
                 assert!(
-                    message.is_ok()
-                        || message == Err(QoolrError::MessageTooLarge { limit: 20_000 })
+                    message.is_ok() || message == Err(QoolrError::LimitExceeded { limit: 20_000 })
                 );
             }
             let mut stream = Vec::new();

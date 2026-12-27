@@ -1,4 +1,4 @@
-//! Colors that the modules of a palette mix from afar.
+//! Colors that the squares of a palette mix from afar.
 
 use image::Rgba;
 
@@ -7,14 +7,14 @@ use crate::layout::light_label;
 use crate::linear::{Color, dot};
 use crate::palette::Palette;
 
-/// Exponent of the scale on which neighboring modules average out, between that of the light
+/// Exponent of the scale on which neighboring squares average out, between that of the light
 /// that an eye sees from afar and that of the sRGB values that software averages.
 const GAMMA: f32 = 1.6;
 /// Channel weights of the brightness.
 pub(crate) const LUMA: Color = [0.3, 0.59, 0.11];
 /// Weights of errors in red and blue relative to errors in brightness.
 const CHROMA: [f32; 2] = [1.0, 0.6];
-/// Weight of the noise that random bits add to the color of a single module.
+/// Weight of the noise that random bits add to the color of a single square.
 const NOISE: f32 = 1.0;
 /// Sharpness of the transition to colors that the palette cannot mix.
 const KNEE: f32 = 20.0;
@@ -40,7 +40,7 @@ fn weigh(error: Color) -> f32 {
     luma * luma + CHROMA[0] * (error[0] - luma).powi(2) + CHROMA[1] * (error[2] - luma).powi(2)
 }
 
-/// Modules of which some bits are fixed and all others random.
+/// Squares of which some bits are fixed and all others random.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Mixture {
     /// Bits of the label that are fixed, and their values.
@@ -169,7 +169,7 @@ impl Mixer {
             .expect("every number of fixed bits has mixtures")
     }
 
-    /// Colors that areas can take if `count` bits of each module are fixed and modules may move
+    /// Colors that areas can take if `count` bits of each square are fixed and squares may move
     /// by the share `pull` toward any color.
     pub(crate) fn hull(&self, count: usize, pull: f32) -> Hull {
         let center = self.mixtures[0][0].mean;

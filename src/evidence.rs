@@ -1,4 +1,4 @@
-//! Statistical proof that a pattern of modules is a symbol.
+//! Statistical proof that a pattern of squares is a code.
 //!
 //! The pilots' labels are known in advance but not their colors. If equal labels share a
 //! color more than chance allows, the assumed position is right. The strength of that
@@ -12,14 +12,14 @@ use crate::layout::{MAX_BITS, MAX_COLORS};
 use crate::linear::{larger, ln};
 use crate::sample::interpolate;
 
-/// Modules on each side that define the local brightness and contrast.
+/// Squares on each side that define the local brightness and contrast.
 const SURROUNDINGS: usize = 6;
 /// Fewest pilots that prove anything.
 const MIN_PILOTS: f32 = 24.0;
-/// Share of every direct neighbor subtracted from a module to undo blur.
+/// Share of every direct neighbor subtracted from a square to undo blur.
 const SHARPENING: f32 = 0.1;
 
-/// Colors of a grid of modules, with uneven lighting and some blur removed.
+/// Colors of a grid of squares, with uneven lighting and some blur removed.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Mosaic {
     pub(crate) columns: usize,
@@ -31,7 +31,7 @@ pub(crate) struct Mosaic {
 }
 
 impl Mosaic {
-    /// Reads `columns` by `rows` modules, whose centers are the points of `raster`, except
+    /// Reads `columns` by `rows` squares, whose centers are the points of `raster`, except
     /// those for which `is_open(column, row)` is false.
     pub(crate) fn new(
         image: &RgbImage,
@@ -77,7 +77,7 @@ impl Mosaic {
         &self.colors[..self.colors.len() - 1]
     }
 
-    /// Subtracts what the direct neighbors spill into each module.
+    /// Subtracts what the direct neighbors spill into each square.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
     fn sharpen(&mut self) {
         let columns = self.columns;
@@ -91,7 +91,7 @@ impl Mosaic {
             for (column, color) in line.iter_mut().enumerate() {
                 let left = own[column.saturating_sub(1)];
                 let right = own[(column + 1).min(columns - 1)];
-                // Modules outside the photo are all zero, so they do not count.
+                // Squares outside the photo are all zero, so they do not count.
                 let near: [f32; 4] = std::array::from_fn(|channel| {
                     left[channel] + right[channel] + above[column][channel] + below[column][channel]
                 });
@@ -152,20 +152,20 @@ impl Mosaic {
             }
         }
         let trace = covariance[0][0] + covariance[1][1] + covariance[2][2];
-        let squares = covariance
+        let squared = covariance
             .iter()
             .flatten()
             .map(|cell| cell * cell)
             .sum::<f32>();
-        if squares > 0.0 {
-            trace * trace / squares
+        if squared > 0.0 {
+            trace * trace / squared
         } else {
             1.0
         }
     }
 
-    /// Adds the color of module `index`, where a pilot with a `label` below [`MAX_COLORS`]
-    /// should be, to `tally`. Adds nothing if there is no such module.
+    /// Adds the color of square `index`, where a pilot with a `label` below [`MAX_COLORS`]
+    /// should be, to `tally`. Adds nothing if there is no such square.
     pub(crate) fn count(&self, label: usize, index: usize, tally: &mut Tally) {
         // Clamping avoids a jump that is hard to predict.
         let index = index.min(self.colors.len() - 1);
@@ -226,7 +226,7 @@ pub(crate) struct Tally {
     /// Sum of the channels and number of pilots.
     sums: [[f32; 4]; MAX_COLORS],
     /// Sums of the squared channels.
-    squares: [f32; 4],
+    squared: [f32; 4],
 }
 
 /// Labels that are handled together.
@@ -265,12 +265,12 @@ impl Tally {
         for (sum, other) in self.sums.iter_mut().zip(&other.sums) {
             accumulate(sum, other);
         }
-        accumulate(&mut self.squares, &other.squares);
+        accumulate(&mut self.squared, &other.squared);
     }
 
     fn add(&mut self, label: usize, color: &[f32; 4]) {
         accumulate(&mut self.sums[label % MAX_COLORS], color);
-        accumulate(&mut self.squares, &color.map(|value| value * value));
+        accumulate(&mut self.squared, &color.map(|value| value * value));
     }
 
     /// Bounds on the improbability, in nats, that labels with 0 to [`MAX_BITS`] bits
@@ -287,7 +287,7 @@ impl Tally {
         }
         let count = total[3];
         let mean_power = power(&total) / count.max(1.0);
-        let [r, g, b, _] = self.squares;
+        let [r, g, b, _] = self.squared;
         let scatter = r + g + b - mean_power;
         if scatter <= 1e-6 || count < MIN_PILOTS {
             return nats;
@@ -343,7 +343,7 @@ mod tests {
             colors,
             channels: 1.0,
         };
-        // One beyond the last module counts for nothing.
+        // One beyond the last square counts for nothing.
         let pilots = (0..=count).map(|index| (index % MAX_COLORS, index));
         mosaic.tally(pilots).nats(&mosaic)
     }
@@ -388,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn leveling_removes_shadows_and_missing_modules_stay_empty() {
+    fn leveling_removes_shadows_and_missing_squares_stay_empty() {
         let image = RgbImage::from_fn(60, 40, |x, y| {
             let light = if x < 30 { 1 } else { 4 };
             image::Rgb([((x / 2 + y / 2) % 2 * 40 + 20) as u8 * light; 3])

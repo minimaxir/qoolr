@@ -1,11 +1,18 @@
+const NOT_LOADED = "Part of this page could not be loaded. Check the connection and try again.";
+
 /** Runs tasks in a worker, which is started when it is first needed. */
 export class Engine {
   #start;
   #worker;
+  #isReady = false;
+  #isRetry = false;
   #waiting = new Map();
   #lastId = 0;
 
-  /** @param {() => Worker} start Creates the worker. */
+  /**
+   * @param {(isRetry: boolean) => Worker} start Creates the worker. It is a retry if the one before
+   *   did not get as far as loading the WebAssembly module.
+   */
   constructor(start) {
     this.#start = start;
   }
@@ -25,16 +32,28 @@ export class Engine {
     });
   }
 
-  /** Ends running and waiting tasks at once with an error. The next one starts a new worker. */
+  /** Whether a worker was started and has not loaded the WebAssembly module yet. */
+  get isLoading() {
+    return this.#worker !== undefined && !this.#isReady;
+  }
+
+  /**
+   * Ends running and waiting tasks at once with an error that has `isStopped`. The next one starts a
+   * new worker.
+   */
   stop() {
-    if (this.#waiting.size > 0) this.#fail("This was stopped.");
+    if (this.#waiting.size > 0) this.#fail("This was stopped.", { isStopped: true });
   }
 
   #connect() {
-    const worker = this.#start();
+    const worker = this.#start(this.#isRetry);
     worker.addEventListener("message", ({ data }) => {
       if (data.failed) {
-        this.#fail(`This page could not load completely: ${data.failed}. Reload it.`);
+        this.#fail(NOT_LOADED, { canRetry: true });
+        return;
+      }
+      if (data.isReady) {
+        this.#isReady = true;
         return;
       }
       const { id, result, error, isFatal } = data;
@@ -48,15 +67,24 @@ export class Engine {
       else reject(new Error(error));
     });
     worker.addEventListener("error", () => {
-      this.#fail("This page could not load completely. Check the connection and reload it.");
+      this.#fail(NOT_LOADED, { canRetry: true });
     });
     return worker;
   }
 
-  #fail(message) {
+  /**
+   * @param {string} message
+   * @param {{canRetry?: boolean, isStopped?: boolean}} [cause] Whether the same task may work a
+   *   moment later, and whether it was ended on purpose.
+   */
+  #fail(message, cause) {
+    this.#isRetry = this.isLoading;
     this.#worker?.terminate();
     this.#worker = undefined;
-    for (const { reject } of this.#waiting.values()) reject(new Error(message));
+    this.#isReady = false;
+    for (const { reject } of this.#waiting.values()) {
+      reject(Object.assign(new Error(message), cause));
+    }
     this.#waiting.clear();
   }
 }
@@ -87,14 +115,14 @@ export function latestOnly(run) {
 }
 
 /**
- * Damage protection for a picture built from the tiles. The picture takes the place of extra error
- * correction, so weak levels leave a code that cannot be read.
+ * Error correction for a picture that the squares form. The picture takes the place of what would
+ * be added otherwise, so low levels leave a code that cannot be read.
  *
- * @param {string} level The chosen protection.
+ * @param {string} level The chosen error correction.
  * @param {number} colors Colors of the code.
- * @returns {string} The same level, or a stronger one if it is too weak.
+ * @returns {string} The same level, or a higher one if it is too low.
  */
-export function mosaicProtection(level, colors) {
+export function pictureErrorCorrection(level, colors) {
   return level === "low" || (level === "medium" && colors < 4) ? "high" : level;
 }
 
@@ -121,6 +149,60 @@ export function room(bytes, limit) {
   const most = rough < bytes && bytes <= limit ? limit : rough;
   const [value, unit] = size(most).split(" ");
   return `${size(bytes)} of about ${value.replace(".0", "")} ${unit}`;
+}
+
+/**
+ * Addresses that a tap may open. Others, such as `javascript:`, stay plain text. Characters that
+ * change the direction of a text end an address, because they could make it look like another one.
+ * So does the punctuation of Chinese and Japanese, which has no space before or after it.
+ */
+const ADDRESS =
+  /\b(?:https?:\/\/|mailto:|tel:|www\.)(?:(?!(?<=[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])https?:\/\/)[^\s<>"\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u3001-\u3011\uff01\uff08\uff09\uff0c\uff1b\uff1f])+/gi;
+
+/**
+ * An address that goes over into Chinese, Japanese or Korean words without a space. After a path,
+ * only the grammar of Japanese ends it, because names such as `/wiki/JR東日本` belong to it.
+ */
+const BEFORE_WORDS =
+  /^((?:https?:\/\/|www\.)[\w.-]+\.[a-z]{2,}(?:(?=[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af][^./]*$)|[/?#:][\x21-\x7e]*\w(?=[\u3040-\u309f])))/i;
+
+/** What people see as the site of an address. */
+const SHOWN_SITE = /^https?:\/\/([^/?#\\]*?)(?::\d*)?(?:[/?#\\]|$)/;
+
+/** Leaves out punctuation that belongs to the sentence around an address. */
+function trimmed(address) {
+  let end = address.length;
+  for (; end > 0; end -= 1) {
+    const last = address[end - 1];
+    const count = (bracket) => address.slice(0, end).split(bracket).length;
+    const isUnopened = last === ")" && count(")") > count("(");
+    if (!isUnopened && !".,;:!?'\u2019\u201d]}".includes(last)) break;
+  }
+  return address.slice(0, end);
+}
+
+/**
+ * Splits a text at the addresses in it.
+ *
+ * @param {string} text
+ * @returns {{text: string, url?: URL, isPlain?: boolean}[]} The whole text in order. Addresses have
+ *   a `url`, and are plain if people can see in the text which site that leads to.
+ */
+export function linked(text) {
+  const parts = [];
+  let end = 0;
+  for (const { 0: match, index } of text.matchAll(ADDRESS)) {
+    const address = trimmed(match.match(BEFORE_WORDS)?.[1] ?? match);
+    const target = /^www\./i.test(address) ? `https://${address}` : address;
+    if (!URL.canParse(target)) continue;
+    const url = new URL(target);
+    const isPlain = !url.hostname || target.toLowerCase().match(SHOWN_SITE)?.[1] === url.hostname;
+    if (index > end) parts.push({ text: text.slice(end, index) });
+    parts.push({ text: address, url, isPlain });
+    end = index + address.length;
+  }
+  if (end < text.length) parts.push({ text: text.slice(end) });
+  return parts;
 }
 
 /**
@@ -151,7 +233,7 @@ export function seeds(colors) {
   return [first.color, second.color];
 }
 
-/** Tiles per side that the menu offers, from the smallest to the largest code. */
+/** Squares per side that the menu offers, from the smallest to the largest code. */
 export const SIDES = [
   22, 28, 34, 40, 58, 76, 94, 112, 130, 148, 184, 220, 256, 292, 364, 436, 508, 580,
 ];

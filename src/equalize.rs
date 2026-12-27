@@ -1,23 +1,24 @@
 //! Learns each photo's blur and colors, then turns samples into bit beliefs.
 //!
-//! Neighboring modules bleed into each other through lens blur, demosaicing and JPEG,
+//! Neighboring squares bleed into each other through lens blur, demosaicing and JPEG,
 //! and nothing is known about the palette. The pilots show what each label looks like in
 //! this photo. One linear filter per channel, trained on the photo itself, then undoes
-//! the blur. It starts from the known modules. Once the error correction has formed an
-//! opinion, every module becomes training data, and the filter may also subtract what
+//! the blur. It starts from the known squares. Once the error correction has formed an
+//! opinion, every square becomes training data, and the filter may also subtract what
 //! the neighbors are now believed to be.
 //!
-//! Those beliefs come with an echo: what a neighbor was read as depends on what this module
+//! Those beliefs come with an echo: what a neighbor was read as depends on what this square
 //! was believed to be before. Left in place, it confirms mistakes from round to round until
-//! the reading falls apart. So every module sees its neighbors without its own influence.
+//! the reading falls apart. So every square sees its neighbors without its own influence.
 //!
-//! What a module shows need not be what was written. Dirt and damage give it another color,
+//! What a square shows need not be what was written. Dirt and damage give it another color,
 //! and that color blurs into the neighbors like any other. So blur is undone with the colors
-//! that modules seem to show, while the error correction is told what they were probably
+//! that squares seem to show, while the error correction is told what they were probably
 //! written as.
 
 use crate::parallel::prelude::*;
 
+use crate::cover::Cover;
 use crate::layout::{MAX_BITS, MAX_COLORS, Size, light_label};
 use crate::linear::{
     Color, Gram, Matrix, axpy, dot, exp, factorize, invert, larger, ln, mul_add, ridge, substitute,
@@ -27,25 +28,25 @@ use crate::trust::{Extent, doubts};
 
 /// Color channels of a photo.
 const CHANNELS: usize = 3;
-/// Light samples entering the filter for one module.
+/// Light samples entering the filter for one square.
 const SAMPLE_INPUTS: usize = Field::WINDOW * Field::WINDOW * CHANNELS;
-/// Modules on each side whose expected colors enter the filter.
+/// Squares on each side whose expected colors enter the filter.
 const REACH: isize = 2;
-/// Modules in the square around one module, without itself.
+/// Neighbors of one square, diagonal ones included.
 const NEIGHBORS: usize = ((2 * REACH + 1) * (2 * REACH + 1) - 1) as usize;
-/// Share of a module's influence on its neighbors that is removed again. The estimate of
+/// Share of a square's influence on its neighbors that is removed again. The estimate of
 /// that influence is rough, and removing all of it slows progress.
 const ECHO_SHARE: f32 = 0.5;
 /// Parts of the photo whose equations are added up separately. A fixed number, so the thread
 /// count cannot change the result.
 const TRAINING_PARTS: usize = 8;
-/// Fewest modules worth a task of their own.
+/// Fewest squares worth a task of their own.
 const LEAST_TASK: usize = 2048;
 /// Labels that are handled together, in as many lanes of vector registers.
 const LABEL_LANES: usize = 8;
 /// Passes over the outputs that settle the color clusters.
 const CLUSTER_PASSES: usize = 3;
-/// Modules of average scatter that every cluster starts from.
+/// Squares of average scatter that every cluster starts from.
 const SHARED_WEIGHT: f32 = 100.0;
 /// Extra scatter of clusters that only know the pilots, which are too few to show all of it.
 const FIRST_SPREAD: f32 = 1.5;
@@ -58,10 +59,10 @@ const LEAST_LOG_FIT: f32 = -40.0;
 /// Contrast that the filter leaves, for clusters without examples.
 const TYPICAL_CONTRAST: f32 = 0.8;
 
-/// Expected bit values in `[-1, 1]`; planes beyond the symbol's bits per module are zero.
+/// Expected bit values in `[-1, 1]`; planes beyond the code's bits per square are zero.
 pub(crate) type SoftBits = [f32; MAX_BITS];
 
-/// Expected bits of a module whose label is certain.
+/// Expected bits of a square whose label is certain.
 pub(crate) fn certain(label: u8, bits: usize) -> SoftBits {
     std::array::from_fn(|plane| match plane {
         plane if plane >= bits => 0.0,
@@ -92,7 +93,7 @@ pub(crate) type Shares = [f32; MAX_COLORS];
 /// One weight vector per channel.
 type Filter = [Vec<f32>; CHANNELS];
 
-/// Positions of all neighbors relative to a module. The opposite of entry `i` is entry
+/// Positions of all neighbors relative to a square. The opposite of entry `i` is entry
 /// `NEIGHBORS - 1 - i`.
 fn neighbor_offsets() -> impl Iterator<Item = (isize, isize)> {
     (-REACH..=REACH)
@@ -100,11 +101,11 @@ fn neighbor_offsets() -> impl Iterator<Item = (isize, isize)> {
         .filter(|&offset| offset != (0, 0))
 }
 
-/// One photo of a symbol.
+/// One photo of a code.
 #[derive(Debug)]
 struct View<'a> {
     field: &'a Field,
-    /// Stands in for the samples of modules that the photo does not show.
+    /// Stands in for the samples of squares that the photo does not show.
     typical: Color,
 }
 
@@ -116,7 +117,7 @@ struct LastRound {
     /// Effect of each neighbor's color on the output.
     weights: [Matrix; NEIGHBORS],
     clusters: Clusters,
-    /// Filtered color of every module.
+    /// Filtered color of every square.
     outputs: Vec<Color>,
 }
 
@@ -130,16 +131,16 @@ struct Hints<'a> {
 }
 
 impl Hints<'_> {
-    /// Believed color of module `other`, without the influence of module `module`, of which it
+    /// Believed color of square `other`, without the influence of square `square`, of which it
     /// is neighbor number `number`.
     #[inline]
-    fn color(&self, other: usize, module: usize, number: usize) -> Color {
+    fn color(&self, other: usize, square: usize, number: usize) -> Color {
         let color = self.colors[other];
         let Some((last, gains)) = &self.echo else {
             return color;
         };
         let weights = &last.weights[NEIGHBORS - 1 - number];
-        let influence = weights.map(|line| dot3(&line, &last.colors[module]));
+        let influence = weights.map(|line| dot3(&line, &last.colors[square]));
         std::array::from_fn(|channel| {
             color[channel] - ECHO_SHARE * dot3(&gains[other][channel], &influence)
         })
@@ -151,27 +152,31 @@ fn dot3(a: &Color, b: &Color) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Turns the samples of one symbol into log-likelihood ratios.
+/// Turns the samples of one code into log-likelihood ratios.
 ///
-/// Several photos of the symbol share one filter that takes the samples of all of them.
+/// Several photos of the code share one filter that takes the samples of all of them.
 #[derive(Debug)]
 pub(crate) struct Equalizer<'a> {
-    /// Photos of the symbol, best first.
+    /// Photos of the code, best first.
     views: Vec<View<'a>>,
     side: usize,
     bits: usize,
-    /// Labels fixed by the format; `None` for data modules.
+    /// Labels fixed by the format; `None` for data squares.
     known: &'a [Option<u8>],
+    /// Whether any photo shows each square.
+    visible: Vec<bool>,
+    /// Whether also nothing is known to cover it.
+    telling: Vec<bool>,
     /// Color of each label in this photo.
     targets: [Color; MAX_COLORS],
     last: Option<LastRound>,
-    /// Probability that each module does not show what was written, if that is considered.
+    /// Probability that each square does not show what was written, if that is considered.
     doubts: Option<Vec<f32>>,
 }
 
 impl<'a> Equalizer<'a> {
-    /// Learns the colors of the photo from the known modules of a symbol with `side`
-    /// modules per side and `bits` bits per module.
+    /// Learns the colors of the photo from the known squares of a code with `side`
+    /// squares per side and `bits` bits per square.
     ///
     /// There must be at least one photo, and the first one defines the colors.
     pub(crate) fn new(
@@ -180,11 +185,16 @@ impl<'a> Equalizer<'a> {
         bits: usize,
         known: &'a [Option<u8>],
     ) -> Self {
+        let visible = (0..known.len())
+            .map(|square| photos.iter().any(|field| field.visible[square]))
+            .collect::<Vec<_>>();
         Self {
             side,
             bits,
             known,
-            targets: learn_targets(photos[0], side, bits, known),
+            targets: learn_targets(photos[0], Extent { side, bits }, known, &visible),
+            telling: visible.clone(),
+            visible,
             views: photos
                 .into_iter()
                 .map(|field| View {
@@ -197,13 +207,27 @@ impl<'a> Equalizer<'a> {
         }
     }
 
-    /// Starts over. If `is_skeptical`, many modules may show wrong colors from now on.
+    /// Learns nothing from the squares under `cover` from now on, but from all others. They are
+    /// still read.
+    pub(crate) fn set_cover(&mut self, cover: Option<&Cover>) {
+        self.telling.copy_from_slice(&self.visible);
+        for square in cover.into_iter().flat_map(|cover| cover.squares(self.side)) {
+            self.telling[square] = false;
+        }
+        let extent = Extent {
+            side: self.side,
+            bits: self.bits,
+        };
+        self.targets = learn_targets(self.views[0].field, extent, self.known, &self.telling);
+    }
+
+    /// Starts over. If `is_skeptical`, many squares may show wrong colors from now on.
     pub(crate) fn start_over(&mut self, is_skeptical: bool) {
         self.last = None;
         self.doubts = is_skeptical.then(|| vec![FIRST_DOUBT; self.known.len()]);
     }
 
-    /// Log-likelihood ratios for every module bit, positive for a bit that is on.
+    /// Log-likelihood ratios for every square bit, positive for a bit that is on.
     ///
     /// # Arguments
     ///
@@ -225,21 +249,21 @@ impl<'a> Equalizer<'a> {
             beliefs
         };
         let hints = guesses.map(|guesses| {
-            let shown = |module: usize| {
-                let plausible = self.plausible(module, &self.written(guesses, module));
+            let shown = |square: usize| {
+                let plausible = self.plausible(square, &self.written(guesses, square));
                 match last {
-                    Some(last) if self.is_visible(module) => {
-                        normalized(product(&plausible, &last.clusters.fits(&outputs[module])))
+                    Some(last) if self.telling[square] => {
+                        normalized(product(&plausible, &last.clusters.fits(&outputs[square])))
                     }
                     _ => plausible,
                 }
             };
             Hints {
-                colors: self.for_all(|module| self.mean_color(&shown(module))),
+                colors: self.for_all(|square| self.mean_color(&shown(square))),
                 echo: last.filter(|last| !last.colors.is_empty()).map(|last| {
                     let precision = last.clusters.mean_precision();
                     let gain =
-                        |module| self.gain(&shown(module), &last.clusters.centers, &precision);
+                        |square| self.gain(&shown(square), &last.clusters.centers, &precision);
                     (last, self.for_all(gain))
                 }),
             }
@@ -253,16 +277,16 @@ impl<'a> Equalizer<'a> {
                 side: self.side,
                 bits: self.bits,
             };
-            self.doubts = Some(doubts(extent, |module| {
-                self.is_visible(module).then(|| {
-                    let written = self.written(expected, module);
-                    (clusters.fits(&outputs[module]), written)
+            self.doubts = Some(doubts(extent, |square| {
+                self.telling[square].then(|| {
+                    let written = self.written(expected, square);
+                    (clusters.fits(&outputs[square]), written)
                 })
             }));
         }
-        let evidence = self.for_all(|module| {
-            if self.is_visible(module) {
-                self.judge(module, &clusters.fits(&outputs[module]), &expected[module])
+        let evidence = self.for_all(|square| {
+            if self.visible[square] {
+                self.judge(square, &clusters.fits(&outputs[square]), &expected[square])
             } else {
                 [0.0; MAX_BITS]
             }
@@ -276,7 +300,7 @@ impl<'a> Equalizer<'a> {
         evidence
     }
 
-    /// Results of `work` for every module.
+    /// Results of `work` for every square.
     fn for_all<T: Send>(&self, work: impl Fn(usize) -> T + Send + Sync) -> Vec<T> {
         (0..self.known.len())
             .into_par_iter()
@@ -285,22 +309,22 @@ impl<'a> Equalizer<'a> {
             .collect()
     }
 
-    /// Probability that each label was written to `module`, without the photo's own evidence.
+    /// Probability that each label was written to `square`, without the photo's own evidence.
     #[inline]
-    fn written(&self, expected: &[SoftBits], module: usize) -> Shares {
-        match self.known[module] {
+    fn written(&self, expected: &[SoftBits], square: usize) -> Shares {
+        match self.known[square] {
             Some(label) => only(label),
-            None => label_probabilities(&expected[module], self.bits),
+            None => label_probabilities(&expected[square], self.bits),
         }
     }
 
-    /// Probability that `module` shows each label, if it looks like nothing in particular.
+    /// Probability that `square` shows each label, if it looks like nothing in particular.
     #[inline]
-    fn plausible(&self, module: usize, written: &Shares) -> Shares {
+    fn plausible(&self, square: usize, written: &Shares) -> Shares {
         let Some(doubts) = &self.doubts else {
             return *written;
         };
-        let doubt = doubts[module];
+        let doubt = doubts[square];
         let floor = doubt / (1 << self.bits) as f32;
         let mut shares = Shares::default();
         for (share, written) in shares[..1 << self.bits].iter_mut().zip(written) {
@@ -346,43 +370,51 @@ impl<'a> Equalizer<'a> {
         })
     }
 
-    /// Applies `filter` to all modules.
+    /// Applies `filter` to all squares.
     fn apply(&self, filter: &Filter, hints: Option<&Hints>) -> Vec<Color> {
         (0..self.known.len())
             .into_par_iter()
             .with_min_len(LEAST_TASK)
             .map_init(
                 || vec![0.0; self.width(hints.is_some())],
-                |inputs, module| {
-                    self.fill_inputs(hints, module, inputs);
+                |inputs, square| {
+                    self.fill_inputs(hints, square, inputs);
                     std::array::from_fn(|channel| dot(&filter[channel], inputs))
                 },
             )
             .collect()
     }
 
-    /// Turns the fits of the labels of a visible module into log-likelihood ratios.
+    /// Turns the fits of the labels of a visible square into log-likelihood ratios.
     #[inline]
-    fn judge(&self, module: usize, fits: &Shares, expected: &SoftBits) -> SoftBits {
-        let doubt = self.doubts.as_ref().map_or(0.0, |doubts| doubts[module]);
+    fn judge(&self, square: usize, fits: &Shares, expected: &SoftBits) -> SoftBits {
+        let doubt = self.doubts.as_ref().map_or(0.0, |doubts| doubts[square]);
         let floor = doubt * fits.iter().sum::<f32>() / (1 << self.bits) as f32;
         let mut likelihood = Shares::default();
         for (likelihood, fit) in likelihood[..1 << self.bits].iter_mut().zip(fits) {
             *likelihood = floor + (1.0 - doubt) * fit;
         }
-        if self.known[module].is_some() {
+        if self.known[square].is_some() {
             return bit_evidence(&likelihood, &[0.0; MAX_BITS], self.bits);
         }
         let posterior = product(&likelihood, &label_probabilities(expected, self.bits));
         bit_evidence(&posterior, expected, self.bits)
     }
 
-    /// Known modules, plus all others once they have beliefs.
-    fn training_modules(&self, have_beliefs: bool) -> Vec<usize> {
-        let usable = |&module: &usize| {
-            self.is_visible(module) && (have_beliefs || self.known[module].is_some())
+    /// Known squares, or all but the anchors once the others have beliefs.
+    ///
+    /// The anchors can be larger than other squares and so look darker or lighter.
+    fn training_squares(&self, have_beliefs: bool) -> Vec<usize> {
+        let is_anchor = Size::anchor_test(self.side);
+        let is_usable = |&square: &usize| {
+            self.telling[square]
+                && if have_beliefs {
+                    !is_anchor(square)
+                } else {
+                    self.known[square].is_some()
+                }
         };
-        (0..self.known.len()).filter(usable).collect()
+        (0..self.known.len()).filter(is_usable).collect()
     }
 
     /// Number of filter inputs, including unused ones at the end.
@@ -397,19 +429,14 @@ impl<'a> Equalizer<'a> {
         self.views.len() * SAMPLE_INPUTS + colors + 1
     }
 
-    /// True if any photo shows `module`.
-    fn is_visible(&self, module: usize) -> bool {
-        self.views.iter().any(|view| view.field.visible[module])
-    }
-
-    /// Collects the filter inputs of one module.
-    fn fill_inputs(&self, hints: Option<&Hints>, module: usize, inputs: &mut [f32]) {
-        let (row, column) = (module / self.side, module % self.side);
+    /// Collects the filter inputs of one square.
+    fn fill_inputs(&self, hints: Option<&Hints>, square: usize, inputs: &mut [f32]) {
+        let (row, column) = (square / self.side, square % self.side);
         let (photos, rest) = inputs.split_at_mut(self.views.len() * SAMPLE_INPUTS);
         let photos = photos.as_chunks_mut::<SAMPLE_INPUTS>().0;
         for (view, inputs) in self.views.iter().zip(photos) {
             let samples = inputs.as_chunks_mut().0;
-            if view.field.visible[module] {
+            if view.field.visible[square] {
                 view.field.window(row, column, samples);
             } else {
                 samples.fill(view.typical);
@@ -426,7 +453,7 @@ impl<'a> Equalizer<'a> {
                     .filter(|&column| column < self.side);
                 *color = match (row, column) {
                     (Some(row), Some(column)) => {
-                        hints.color(row * self.side + column, module, number)
+                        hints.color(row * self.side + column, square, number)
                     }
                     _ => light,
                 };
@@ -438,25 +465,25 @@ impl<'a> Equalizer<'a> {
     /// Ridge regression from filter inputs to the expected colors.
     fn train(&self, hints: Option<&Hints>) -> Filter {
         let colors = hints.map(|hints| &hints.colors);
-        let target = |module: usize| match (colors, self.known[module]) {
-            (Some(colors), _) => colors[module],
+        let target = |square: usize| match (colors, self.known[square]) {
+            (Some(colors), _) => colors[square],
             (None, Some(label)) => self.targets[usize::from(label)],
             (None, None) => [0.0; CHANNELS],
         };
         let columns = self.input_count(hints.is_some());
         let width = Gram::width(columns);
-        let modules = self.training_modules(colors.is_some());
-        let mut sums = modules
-            .par_chunks(modules.len().div_ceil(TRAINING_PARTS).max(1))
-            .map(|modules| {
+        let squares = self.training_squares(colors.is_some());
+        let mut sums = squares
+            .par_chunks(squares.len().div_ceil(TRAINING_PARTS).max(1))
+            .map(|squares| {
                 let mut covariance = Gram::new(columns);
                 let mut correlation: Filter = std::array::from_fn(|_| vec![0.0; width]);
                 let mut inputs = vec![0.0; Gram::ROWS * width];
-                for modules in modules.chunks(Gram::ROWS) {
-                    let inputs = &mut inputs[..modules.len() * width];
-                    for (&module, inputs) in modules.iter().zip(inputs.chunks_exact_mut(width)) {
-                        self.fill_inputs(hints, module, inputs);
-                        for (line, value) in correlation.iter_mut().zip(target(module)) {
+                for squares in squares.chunks(Gram::ROWS) {
+                    let inputs = &mut inputs[..squares.len() * width];
+                    for (&square, inputs) in squares.iter().zip(inputs.chunks_exact_mut(width)) {
+                        self.fill_inputs(hints, square, inputs);
+                        for (line, value) in correlation.iter_mut().zip(target(square)) {
                             axpy(line, value, inputs);
                         }
                     }
@@ -489,21 +516,22 @@ impl<'a> Equalizer<'a> {
         correlation
     }
 
-    /// Finds where each label lands after filtering, starting from the known modules.
+    /// Finds where each label lands after filtering, starting from the pilots.
     fn learn_clusters(&self, outputs: &[Color], expected: &[SoftBits]) -> Clusters {
+        let is_anchor = Size::anchor_test(self.side);
         let mut clusters: Option<Clusters> = None;
         for _ in 0..CLUSTER_PASSES {
-            let shares = |module: usize| match (&clusters, self.known[module]) {
-                _ if !self.is_visible(module) => None,
+            let shares = |square: usize| match (&clusters, self.known[square]) {
+                _ if !self.telling[square] || is_anchor(square) => None,
                 (None, label) => label.map(only),
                 (Some(clusters), _) => {
-                    let plausible = self.plausible(module, &self.written(expected, module));
-                    let shares = product(&clusters.fits(&outputs[module]), &plausible);
+                    let plausible = self.plausible(square, &self.written(expected, square));
+                    let shares = product(&clusters.fits(&outputs[square]), &plausible);
                     Some(normalized(shares))
                 }
             };
             let part = outputs.len().div_ceil(TRAINING_PARTS);
-            // The known modules are too few to share.
+            // The known squares are too few to share.
             let least_parts = if clusters.is_none() {
                 TRAINING_PARTS
             } else {
@@ -515,8 +543,8 @@ impl<'a> Equalizer<'a> {
                 .with_min_len(least_parts)
                 .map(|(index, outputs)| {
                     let mut scatters = Scatters::default();
-                    for (module, output) in (index * part..).zip(outputs) {
-                        if let Some(shares) = shares(module) {
+                    for (square, output) in (index * part..).zip(outputs) {
+                        if let Some(shares) = shares(square) {
                             scatters.add(output, &shares, self.bits);
                         }
                     }
@@ -539,7 +567,7 @@ impl<'a> Equalizer<'a> {
     }
 }
 
-/// Shares of a module that certainly has one `label`.
+/// Shares of a square that certainly has one `label`.
 fn only(label: u8) -> Shares {
     let mut shares = Shares::default();
     shares[usize::from(label)] = 1.0;
@@ -587,36 +615,35 @@ fn weighted_mean(colors: &[Color], weights: &[f32]) -> Color {
         })
 }
 
-/// Mean color of the modules that `field` shows.
+/// Mean color of the squares that `field` shows.
 fn mean_color(field: &Field, side: usize) -> Color {
     let mut sum = [0.0; CHANNELS];
     let mut count = 0.0;
-    for module in (0..side * side).filter(|&module| field.visible[module]) {
-        let color = field.module_color(module / side, module % side);
+    for square in (0..side * side).filter(|&square| field.visible[square]) {
+        let color = field.square_color(square / side, square % side);
         sum = std::array::from_fn(|channel| sum[channel] + color[channel]);
         count += 1.0;
     }
     sum.map(|value| value / f32::max(count, 1.0))
 }
 
-/// Averages the pilots of each label, then centers and scales the result.
+/// Averages the `telling` pilots of each label, then centers and scales the result.
 fn learn_targets(
     field: &Field,
-    side: usize,
-    bits: usize,
+    Extent { side, bits }: Extent,
     known: &[Option<u8>],
+    telling: &[bool],
 ) -> [Color; MAX_COLORS] {
-    let pitch = Size::from_side(side).map(|size| size.pitch);
-    let is_anchor = |row, column| pitch.is_some_and(|pitch| pitch.is_anchor(row, column));
+    let is_anchor = Size::anchor_test(side);
     // Of the pilots and of the anchors with each label.
     let mut sums = [[(Color::default(), 0_u32); 2]; MAX_COLORS];
-    for (module, label) in known.iter().enumerate() {
+    for (square, label) in known.iter().enumerate() {
         if let Some(label) = label
-            && field.visible[module]
+            && field.visible[square]
+            && telling[square]
         {
-            let (row, column) = (module / side, module % side);
-            let color = field.module_color(row, column);
-            let (sum, count) = &mut sums[usize::from(*label)][usize::from(is_anchor(row, column))];
+            let color = field.square_color(square / side, square % side);
+            let (sum, count) = &mut sums[usize::from(*label)][usize::from(is_anchor(square))];
             *sum = std::array::from_fn(|channel| sum[channel] + color[channel]);
             *count += 1;
         }
@@ -835,8 +862,8 @@ mod tests {
     use crate::layout::{Format, Layout};
     use crate::sample::tests::clear_field;
 
-    fn random_label(module: usize, bits: usize) -> u8 {
-        crate::hash::mix(&[module as u64]) as u8 % (1 << bits)
+    fn random_label(square: usize, bits: usize) -> u8 {
+        crate::hash::mix(&[square as u64]) as u8 % (1 << bits)
     }
 
     #[test]
@@ -868,11 +895,11 @@ mod tests {
     fn fits_follow_the_distance_from_the_centers() {
         for bits in 1..=MAX_BITS {
             let mut scatters = Scatters::default();
-            for module in 0..40 << bits {
+            for square in 0..40 << bits {
                 let noise = |channel: u64| {
-                    (crate::hash::mix(&[module, channel]) % 1000) as f32 / 2000.0 - 0.25
+                    (crate::hash::mix(&[square, channel]) % 1000) as f32 / 2000.0 - 0.25
                 };
-                let label = module as usize % (1 << bits);
+                let label = square as usize % (1 << bits);
                 let color = [2, 1, 0].map(|plane| (label >> plane & 1) as f32 + noise(plane));
                 scatters.add(&color, &only(label as u8), bits);
             }
@@ -881,8 +908,8 @@ mod tests {
             let distances = (0..1 << bits).map(|label| {
                 let offset: Color = std::array::from_fn(|i| output[i] - clusters.centers[label][i]);
                 let precision = &clusters.precisions[label];
-                let square = dot3(&precision.map(|line| dot3(&line, &offset)), &offset);
-                (0.5 * invert(precision).1.ln() - 0.5 * square).max(-1e3)
+                let squared = dot3(&precision.map(|line| dot3(&line, &offset)), &offset);
+                (0.5 * invert(precision).1.ln() - 0.5 * squared).max(-1e3)
             });
             let logs = distances.collect::<Vec<_>>();
             let peak = logs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
@@ -915,7 +942,7 @@ mod tests {
             clusters: Clusters::fit(&Scatters::default(), &[[0.0; CHANNELS]; MAX_COLORS], 1, 1.0),
             outputs: Vec::new(),
         };
-        // Module 1 is neighbor 3 of module 0, so module 0 is the opposite one of module 1.
+        // Square 1 is neighbor 3 of square 0, so square 0 is the opposite one of square 1.
         last.weights[NEIGHBORS - 1 - 3] = scaled(0.2);
         let mut hints = Hints {
             colors: vec![[0.0; 3], [0.5; 3]],
@@ -940,7 +967,7 @@ mod tests {
             };
             let layout = Layout::new(format.size);
             let (side, known) = (layout.side(), layout.reference_labels(format));
-            let label = |module: usize| known[module].unwrap_or(random_label(module, bits));
+            let label = |square: usize| known[square].unwrap_or(random_label(square, bits));
             let color = |row: usize, column: usize| {
                 let label = f32::from(label(row * side + column));
                 [0.3 + 0.1 * label, 1.0 - 0.1 * label, (label % 3.0) * 0.2]
@@ -955,7 +982,7 @@ mod tests {
             let rounds = (0..3).map(|_| equalizer.evidence(&expected, None));
             let evidence = rounds.last().expect("there are several rounds");
             assert_eq!(evidence[8], [0.0; MAX_BITS]);
-            let is_wrong = |module: &usize| contradicts(&evidence[*module], label(*module), bits);
+            let is_wrong = |square: &usize| contradicts(&evidence[*square], label(*square), bits);
             assert_eq!((9..side * side).filter(is_wrong).count(), 0, "{bits} bits");
         }
     }
@@ -970,8 +997,8 @@ mod tests {
         let bits = format.bits;
         let layout = Layout::new(format.size);
         let (side, known) = (layout.side(), layout.reference_labels(format));
-        let label = |module: usize| known[module].unwrap_or(random_label(module, bits));
-        // Half of the light of every module comes from its neighbors.
+        let label = |square: usize| known[square].unwrap_or(random_label(square, bits));
+        // Half of the light of every square comes from its neighbors.
         let field = clear_field(side, |row, column| {
             let near = [
                 (row, column),
@@ -990,16 +1017,16 @@ mod tests {
             })
         });
         let expected = vec![[0.0; MAX_BITS]; side * side];
-        let beliefs = (0..side * side).map(|module| {
-            let is_wrong = crate::hash::mix(&[module as u64, 7]).is_multiple_of(4);
-            let other = random_label(module + side * side, bits);
-            certain(if is_wrong { other } else { label(module) }, bits)
+        let beliefs = (0..side * side).map(|square| {
+            let is_wrong = crate::hash::mix(&[square as u64, 7]).is_multiple_of(4);
+            let other = random_label(square + side * side, bits);
+            certain(if is_wrong { other } else { label(square) }, bits)
         });
         let beliefs = beliefs.collect::<Vec<_>>();
         let misread = |beliefs: Option<&[SoftBits]>| {
             let mut equalizer = Equalizer::new(vec![&field], side, bits, &known);
             let evidence = equalizer.evidence(&expected, beliefs);
-            let is_wrong = |module: &usize| contradicts(&evidence[*module], label(*module), bits);
+            let is_wrong = |square: &usize| contradicts(&evidence[*square], label(*square), bits);
             (0..side * side).filter(is_wrong).count()
         };
         let (with, without) = (misread(Some(&beliefs)), misread(None));
@@ -1014,7 +1041,7 @@ mod tests {
     }
 
     #[test]
-    fn skeptics_trust_no_module_fully() {
+    fn skeptics_trust_no_square_fully() {
         let (format, bits) = (
             Format {
                 size: Size::regular(5),
@@ -1025,11 +1052,11 @@ mod tests {
         );
         let layout = Layout::new(format.size);
         let (side, known) = (layout.side(), layout.reference_labels(format));
-        let is_dirty = |module: usize| crate::hash::mix(&[module as u64, 1]).is_multiple_of(3);
-        let shown = |module: usize| {
-            let written = known[module].unwrap_or(random_label(module, bits));
-            if is_dirty(module) {
-                random_label(module + side * side, bits)
+        let is_dirty = |square: usize| crate::hash::mix(&[square as u64, 1]).is_multiple_of(3);
+        let shown = |square: usize| {
+            let written = known[square].unwrap_or(random_label(square, bits));
+            if is_dirty(square) {
+                random_label(square + side * side, bits)
             } else {
                 written
             }
@@ -1049,7 +1076,7 @@ mod tests {
             equalizer.evidence(&expected, None);
         }
         let evidence = equalizer.evidence(&expected, None);
-        let is_wrong = |module: &usize| contradicts(&evidence[*module], shown(*module), bits);
+        let is_wrong = |square: &usize| contradicts(&evidence[*square], shown(*square), bits);
         assert!((0..side * side).filter(is_wrong).count() < side * side / 100);
         // With a third of random colors, a bit is wrong with a probability of one sixth.
         assert!((1.0..3.5).contains(&strongest(evidence)));

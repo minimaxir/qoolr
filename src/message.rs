@@ -1,145 +1,285 @@
-//! Messages as they come out of symbols.
+//! What goes into a code: bytes and, if they are a file, its name and type.
+//!
+//! The content of a described message follows a line of text:
+//!
+//! ```text
+//! variable  file name, if any
+//! 0 or 1    tab, if there is a media type
+//! variable  media type, if any
+//! 1 byte    line feed
+//! ```
 
+use std::borrow::Cow;
 use std::fmt;
 
-use crate::codec::decompress;
 use crate::error::{QoolrError, QoolrResult};
-use crate::frame::Package;
-use crate::payload::{Description, MAX_DESCRIPTION_BYTES};
+use crate::unpacked::ByteCount;
 
-/// Stands in for the content of a message in debug output, which may end up in logs.
-pub(crate) struct ByteCount<'a>(pub(crate) &'a [u8]);
+/// Longest file name in bytes, as in common file systems.
+const MAX_NAME_BYTES: usize = 255;
+/// Longest media type in bytes.
+const MAX_TYPE_BYTES: usize = 127;
+/// Longest description, including the tab and the line feed.
+pub(crate) const MAX_DESCRIPTION_BYTES: usize = MAX_NAME_BYTES + MAX_TYPE_BYTES + 2;
+const SEPARATOR: char = '\t';
+const END: u8 = b'\n';
 
-impl fmt::Debug for ByteCount<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} bytes", self.0.len())
-    }
-}
-
-/// A complete message.
+/// A message to encode: text, bytes, or a file with its name and type.
+///
+/// Text and bytes convert into a message, so functions that take one can be called with them
+/// directly.
+///
+/// # Examples
+///
+/// ```
+/// use qoolr::{Message, QoolrConfig, decode_image, encode_bytes};
+///
+/// let file = Message::from(b"%PDF-1.7").with_file_name("ticket.pdf")?;
+/// let code = encode_bytes(file, &QoolrConfig::new())?;
+/// let decoded = decode_image(&code.drawing().to_image()?.into())?;
+/// assert_eq!(decoded.message(), b"%PDF-1.7");
+/// assert_eq!(decoded.file_name(), Some("ticket.pdf"));
+/// # Ok::<(), qoolr::QoolrError>(())
+/// ```
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Message {
-    bytes: Vec<u8>,
-    description: Description,
+#[must_use]
+pub struct Message<'a> {
+    content: Cow<'a, [u8]>,
+    file_name: Option<&'a str>,
+    media_type: Option<&'a str>,
 }
 
-impl fmt::Debug for Message {
+impl fmt::Debug for Message<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Message")
-            .field("bytes", &ByteCount(&self.bytes))
+            .field("content", &ByteCount(&self.content))
             .finish_non_exhaustive()
     }
 }
 
-impl Message {
-    /// Decompresses the message and splits off its description.
+impl<'a, T: AsRef<[u8]> + ?Sized> From<&'a T> for Message<'a> {
+    fn from(content: &'a T) -> Self {
+        Cow::Borrowed(content.as_ref()).into()
+    }
+}
+
+impl From<Vec<u8>> for Message<'_> {
+    fn from(content: Vec<u8>) -> Self {
+        Cow::<[u8]>::Owned(content).into()
+    }
+}
+
+impl<'a> From<Cow<'a, [u8]>> for Message<'a> {
+    fn from(content: Cow<'a, [u8]>) -> Self {
+        Self {
+            content,
+            file_name: None,
+            media_type: None,
+        }
+    }
+}
+
+impl<'a> Message<'a> {
+    /// Stores the name that readers save the content under. It takes about as many bytes of the
+    /// capacity as it has letters.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`decompress`] and [`Description::split_from`].
-    pub(crate) fn unpack(package: &Package, limit: usize) -> QoolrResult<Self> {
-        let content_type = package.content_type;
-        let too_large = QoolrError::MessageTooLarge { limit };
-        // The limit is for the content alone.
-        let room = if content_type.is_described {
-            MAX_DESCRIPTION_BYTES
-        } else {
-            0
-        };
-        let mut bytes = decompress(
-            content_type.codec,
-            &package.stream,
-            limit.saturating_add(room),
-        )
-        .map_err(|error| match error {
-            QoolrError::MessageTooLarge { .. } => too_large.clone(),
-            other => other,
-        })?;
-        let description = if content_type.is_described {
-            Description::split_from(&mut bytes)?
-        } else {
-            Description::default()
-        };
-        if bytes.len() > limit {
-            return Err(too_large);
+    /// Returns [`QoolrError::InvalidFileName`] for paths and for names that readers could not
+    /// use safely. Names have at most 255 bytes and no slashes, colons or invisible characters.
+    pub fn with_file_name(mut self, name: &'a str) -> QoolrResult<Self> {
+        self.file_name = Some(checked_name(name)?);
+        Ok(self)
+    }
+
+    /// Stores what kind of content this is, such as `application/json`. Files with a name rarely
+    /// need it, because the extension tells the same.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QoolrError::InvalidMediaType`] unless there is text on both sides of a slash and
+    /// at most 127 ASCII characters in all.
+    pub fn with_media_type(mut self, media_type: &'a str) -> QoolrResult<Self> {
+        self.media_type = Some(checked_type(media_type)?);
+        Ok(self)
+    }
+
+    /// True if the content follows a description.
+    pub(crate) fn is_described(&self) -> bool {
+        self.file_name.is_some() || self.media_type.is_some()
+    }
+
+    /// The description, if there is one, and the content.
+    pub(crate) fn to_bytes(&self) -> Cow<'_, [u8]> {
+        if !self.is_described() {
+            return Cow::Borrowed(&self.content);
         }
-        Ok(Self { bytes, description })
+        let mut bytes = Vec::with_capacity(MAX_DESCRIPTION_BYTES + self.content.len());
+        bytes.extend(self.file_name.unwrap_or_default().bytes());
+        if let Some(media_type) = self.media_type {
+            bytes.push(SEPARATOR as u8);
+            bytes.extend(media_type.bytes());
+        }
+        bytes.push(END);
+        bytes.extend_from_slice(&self.content);
+        bytes.into()
     }
+}
 
-    /// The message.
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
+/// What a message says about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Description {
+    pub(crate) file_name: Option<String>,
+    pub(crate) media_type: Option<String>,
+}
 
-    /// Consumes the result and returns the message.
-    pub(crate) fn into_bytes(self) -> Vec<u8> {
-        self.bytes
+impl Description {
+    /// Removes the description from the beginning of a described message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QoolrError::InvalidFileName`] or [`QoolrError::InvalidMediaType`] for those that
+    /// [`Message`] refuses, and [`QoolrError::Decompression`] if there is no description.
+    pub(crate) fn split_from(message: &mut Vec<u8>) -> QoolrResult<Self> {
+        let end = message.iter().take(MAX_DESCRIPTION_BYTES);
+        let end = end.copied().position(|byte| byte == END);
+        let line = end.and_then(|end| str::from_utf8(&message[..end]).ok());
+        let line = line.ok_or(QoolrError::Decompression)?;
+        let (name, media_type) = match line.split_once(SEPARATOR) {
+            Some((name, media_type)) => (name, Some(checked_type(media_type)?)),
+            None => (line, None),
+        };
+        // Only a media type can stand alone.
+        let is_nameless = name.is_empty() && media_type.is_some();
+        let description = Self {
+            file_name: (!is_nameless)
+                .then(|| checked_name(name).map(str::to_owned))
+                .transpose()?,
+            media_type: media_type.map(str::to_owned),
+        };
+        message.drain(..=line.len());
+        Ok(description)
     }
+}
 
-    /// The message as text, or `None` if it is not valid UTF-8.
-    pub(crate) fn text(&self) -> Option<&str> {
-        str::from_utf8(&self.bytes).ok()
-    }
+/// Returns `name` if it can only stand for a file in the folder where it is saved, and looks like
+/// what it is.
+fn checked_name(name: &str) -> QoolrResult<&str> {
+    let is_safe = !matches!(name, "" | "." | "..")
+        && name.len() <= MAX_NAME_BYTES
+        && !name.contains(|letter: char| {
+            matches!(
+                letter,
+                // Colons name drives and hidden streams on Windows.
+                '/' | '\\' | ':'
+                // Marks that change the direction of text can disguise the extension.
+                | '\u{61c}' | '\u{200e}' | '\u{200f}'
+                | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            ) || letter.is_control()
+        });
+    is_safe.then_some(name).ok_or(QoolrError::InvalidFileName)
+}
 
-    /// Name of the file that the message holds.
-    pub(crate) fn file_name(&self) -> Option<&str> {
-        self.description.file_name.as_deref()
-    }
-
-    /// Kind of content.
-    pub(crate) fn media_type(&self) -> Option<&str> {
-        self.description.media_type.as_deref()
-    }
+fn checked_type(media_type: &str) -> QoolrResult<&str> {
+    let is_valid = media_type.len() <= MAX_TYPE_BYTES
+        && media_type.bytes().all(|byte| matches!(byte, b' '..=b'~'))
+        && media_type
+            .split_once('/')
+            .is_some_and(|(kind, name)| !kind.is_empty() && !name.is_empty());
+    is_valid
+        .then_some(media_type)
+        .ok_or(QoolrError::InvalidMediaType)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::encode::pack;
-    use crate::payload::Payload;
 
-    #[test]
-    fn messages_are_unpacked_within_the_limit() {
-        let package = pack(b"hello", false);
-        let message = Message::unpack(&package, 5).expect("the message is valid");
-        assert_eq!(
-            (message.bytes(), message.text()),
-            (&b"hello"[..], Some("hello"))
-        );
-        assert_eq!(message.into_bytes(), b"hello");
-        assert_eq!(
-            Message::unpack(&package, 4),
-            Err(QoolrError::MessageTooLarge { limit: 4 })
-        );
-        let binary = Message::unpack(&pack(b"\xff", false), 5).expect("the message is valid");
-        assert_eq!(binary.text(), None);
+    fn split(bytes: &[u8]) -> QoolrResult<(Description, Vec<u8>)> {
+        let mut message = bytes.to_vec();
+        Description::split_from(&mut message).map(|description| (description, message))
     }
 
     #[test]
-    fn names_do_not_count_toward_the_limit() {
-        let name = "n".repeat(200);
-        for may_compress in [false, true] {
-            let payload = Payload::from("hello hello hello").with_file_name(&name);
-            let payload = payload.and_then(|payload| payload.with_media_type("text/plain"));
-            let package = pack(payload.expect("a valid description"), may_compress);
-            let message = Message::unpack(&package, 17).expect("the message is valid");
-            assert_eq!(message.bytes(), b"hello hello hello");
-            assert_eq!(message.file_name(), Some(&name[..]));
-            assert_eq!(message.media_type(), Some("text/plain"));
-            for limit in [0, 16] {
-                assert_eq!(
-                    Message::unpack(&package, limit),
-                    Err(QoolrError::MessageTooLarge { limit })
-                );
+    fn descriptions_are_split_from_the_content() {
+        for name in [None, Some("notes.txt"), Some(" größe, 東京 (1).tar.gz")] {
+            for media_type in [None, Some("text/plain; charset=utf-8")] {
+                for content in [&b""[..], b"\n\t\0", b"a\nb"] {
+                    let mut message = Message::from(content);
+                    if let Some(name) = name {
+                        message = message.with_file_name(name).expect("a valid name");
+                    }
+                    if let Some(media_type) = media_type {
+                        message = message.with_media_type(media_type).expect("a valid type");
+                    }
+                    let bytes = message.to_bytes();
+                    if !message.is_described() {
+                        assert_eq!(bytes, content);
+                        continue;
+                    }
+                    let expected = Description {
+                        file_name: name.map(str::to_owned),
+                        media_type: media_type.map(str::to_owned),
+                    };
+                    assert_eq!(split(&bytes), Ok((expected, content.to_vec())));
+                }
             }
         }
     }
 
     #[test]
+    fn names_cannot_leave_their_folder_or_deceive() {
+        let long = "n".repeat(MAX_NAME_BYTES + 1);
+        for name in [
+            "",
+            ".",
+            "..",
+            "../a",
+            "/etc/passwd",
+            "a\\b",
+            "C:a",
+            "a\0b",
+            "a\x1b[2J",
+            "invoice\u{202e}fdp.exe",
+            &long,
+        ] {
+            let message = Message::from("a").with_file_name(name);
+            assert_eq!(message, Err(QoolrError::InvalidFileName), "{name:?}");
+            let message = [name.as_bytes(), b"\na"].concat();
+            assert!(split(&message).is_err(), "{name:?}");
+        }
+        let longest = &long[1..];
+        assert!(Message::from("a").with_file_name(longest).is_ok());
+        assert!(split(format!("{longest}\ta/b\n").as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn media_types_have_two_parts() {
+        let refused = |media_type| {
+            Message::from("a").with_media_type(media_type) == Err(QoolrError::InvalidMediaType)
+        };
+        for media_type in ["", "text", "/plain", "text/", "text/pl\u{e4}in"] {
+            assert!(refused(media_type), "{media_type:?}");
+            assert_eq!(
+                split(format!("a\t{media_type}\n").as_bytes()),
+                Err(QoolrError::InvalidMediaType)
+            );
+        }
+        assert!(refused("a/b\nc"));
+    }
+
+    #[test]
+    fn messages_without_a_description_are_invalid() {
+        let endless = [b'a'; MAX_DESCRIPTION_BYTES + 1];
+        for message in [&b""[..], b"notes.txt", b"\xff\n", &endless] {
+            assert_eq!(split(message), Err(QoolrError::Decompression));
+        }
+    }
+
+    #[test]
     fn debug_output_hides_the_content() {
-        let message = Message::unpack(&pack(b"hello", false), 5).expect("the message is valid");
-        let text = format!("{message:?}");
+        let text = format!("{:?}", Message::from("hello"));
         assert!(
             text.contains("5 bytes") && !text.contains("hello"),
             "{text}"

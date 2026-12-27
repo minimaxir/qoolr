@@ -1,32 +1,32 @@
-//! Reads symbols from several views that are too poor to be read alone.
+//! Reads codes from several views that are too poor to be read alone.
 //!
-//! Views of the same symbol, in one photo or in many, are refined and decoded as one.
+//! Views of the same code, in one photo or in many, are refined and decoded as one.
 
 use std::sync::Arc;
 
 use crate::parallel::prelude::*;
 
-use crate::decode::{DecodeOptions, DecodedSymbol, Found, Reader, ViewInfo};
+use crate::decode::{DecodeOptions, DecodedCode, Found, Reader, ViewInfo};
 use crate::geometry::Quad;
 use crate::layout::Format;
 use crate::sample::Field;
 use crate::tables::FormatTables;
 
-/// Views of one symbol that are combined; more add time but little accuracy.
+/// Views of one code that are combined; more add time but little accuracy.
 const MAX_VIEWS: usize = 8;
-/// Agreement of two views, relative to undamaged views of the same symbol.
+/// Agreement of two views, relative to undamaged views of the same code.
 const MIN_VIEW_AGREEMENT: f32 = 0.3;
 /// Standard deviations by which a match must exceed chance.
 const MIN_DEVIATIONS: f32 = 6.0;
 
-/// A symbol that was located but could not be decoded.
+/// A code that was located but could not be decoded.
 #[derive(Debug)]
 pub(crate) struct Unread {
     pub(crate) view: ViewInfo,
     /// Its format, except that the code rate is only one of those with the same anchors.
     pub(crate) format: Format,
     pub(crate) tables: Arc<FormatTables>,
-    /// Proof from the pilots that the symbol is there.
+    /// Proof from the pilots that the code is there.
     pub(crate) nats: f32,
     /// Log-likelihood ratios of all code bits.
     pub(crate) evidence: Vec<f32>,
@@ -38,15 +38,15 @@ impl Unread {
         (self.view.photo, self.view.corners)
     }
 
-    /// True if `sighting` shows this symbol in another photo.
+    /// True if `sighting` shows this code in another photo.
     fn matches(&self, sighting: &Sighting) -> bool {
         self.view.photo != sighting.photo
             && self.format == sighting.format
-            && is_same_symbol(&self.evidence, &sighting.evidence)
+            && is_same_code(&self.evidence, &sighting.evidence)
     }
 }
 
-/// What one photo showed of a symbol that was read.
+/// What one photo showed of a code that was read.
 #[derive(Debug)]
 pub(crate) struct Sighting {
     pub(crate) photo: usize,
@@ -56,7 +56,7 @@ pub(crate) struct Sighting {
     pub(crate) evidence: Vec<f32>,
 }
 
-/// One undecoded symbol with all its views, best first.
+/// One undecoded code with all its views, best first.
 #[derive(Debug)]
 struct Word {
     views: Vec<Unread>,
@@ -83,9 +83,9 @@ impl Word {
         Reader::new(photos.collect(), self.format, &self.views[0].tables).with_format(self.format)
     }
 
-    /// True if `unread` shows this symbol from another angle.
+    /// True if `unread` shows this code from another angle.
     fn matches(&self, unread: &Unread) -> bool {
-        self.views[0].format == unread.format && is_same_symbol(&self.evidence, &unread.evidence)
+        self.views[0].format == unread.format && is_same_code(&self.evidence, &unread.evidence)
     }
 
     fn add(&mut self, unread: Unread) {
@@ -101,8 +101,8 @@ impl Word {
     }
 }
 
-/// True if two photos' evidence for all code bits comes from the same symbol.
-fn is_same_symbol(first: &[f32], second: &[f32]) -> bool {
+/// True if two photos' evidence for all code bits comes from the same code.
+fn is_same_code(first: &[f32], second: &[f32]) -> bool {
     let pairs = first.iter().zip(second);
     let agreement = Agreement::of(pairs.map(|(a, b)| (0.5 * a).tanh() * (0.5 * b).tanh()));
     agreement.relative() > MIN_VIEW_AGREEMENT && agreement.deviations() > MIN_DEVIATIONS
@@ -135,9 +135,9 @@ impl Agreement {
     }
 }
 
-/// Decodes the unread symbols of `found` that have several views, and adds them to the results.
+/// Decodes the unread codes of `found` that have several views, and adds them to the results.
 pub(crate) fn read_together(found: &mut Found, options: &DecodeOptions) {
-    if found.unread.is_empty() || found.decoded.len() >= options.max_symbols() {
+    if found.unread.is_empty() || found.decoded.len() >= options.max_codes() {
         return;
     }
     let sightings = std::mem::take(&mut found.sightings);
@@ -164,10 +164,10 @@ pub(crate) fn read_together(found: &mut Found, options: &DecodeOptions) {
         .collect::<Vec<_>>();
     for (word, reading) in readings {
         let view = word.views[0].view;
-        match DecodedSymbol::new(reading, view, options) {
-            Ok(symbol) => {
+        match DecodedCode::new(reading, view, options) {
+            Ok(code) => {
                 found.read.extend(word.places);
-                found.add_symbol(symbol, options);
+                found.add_code(code, options);
             }
             Err(error) => found.unusable.push((view, error)),
         }

@@ -8,7 +8,7 @@ pub(crate) type Matrix = [[f64; 3]; 3];
 /// Depth, relative to the origin of a plane, from which on it counts as visible.
 const MIN_DEPTH: f32 = 0.05;
 
-/// A 2D point or direction in pixels, modules or lattice units.
+/// A 2D point or direction in pixels, squares or lattice units.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Point {
     pub(crate) x: f32,
@@ -602,7 +602,7 @@ fn cubic_weights(position: f32, count: usize) -> (usize, [f32; 4], usize) {
     let nodes = count.min(4);
     let cell = (position.max(0.0) as usize).min(count.saturating_sub(2));
     let first = cell.saturating_sub(1).min(count - nodes);
-    // Extrapolation is limited to a fraction of a step, which symbols need at their edge.
+    // Extrapolation is limited to a fraction of a step, which codes need at their edge.
     let x = position.clamp(-0.2, count as f32 - 0.8) - first as f32;
     let mut weights = [0.0; 4];
     for (node, weight) in weights[..nodes].iter_mut().enumerate() {

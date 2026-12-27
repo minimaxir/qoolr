@@ -60,11 +60,11 @@ fn page(criterion: &mut Criterion) {
     }
 
     let mut encoder = encoder(SHORT);
-    let outline = include_bytes!("../outlines/cat.webp");
-    let is_ready = encoder.set_outline(Some(outline[..].into())).is_ok()
+    let shape = include_bytes!("../shapes/cat.webp");
+    let is_ready = encoder.set_shape(Some(shape[..].into())).is_ok()
         && encoder.encode(SHORT.as_bytes()).is_ok();
     assert!(is_ready);
-    criterion.bench_function("draw/link in the outline of a cat", |bencher| {
+    criterion.bench_function("draw/link in the shape of a cat", |bencher| {
         bencher.iter(|| encoder.draw().is_ok());
     });
 }

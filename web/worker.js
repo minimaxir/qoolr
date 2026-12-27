@@ -12,16 +12,28 @@ import init, {
 const utf8 = new TextEncoder();
 
 /**
+ * After a failure, the file does not come from the cache of the browser. There a new request would
+ * wait for the one that has stalled.
+ */
+const source =
+  location.search
+    ? fetch(new URL("./pkg/qoolr_web_bg.wasm", import.meta.url), { cache: "no-store" })
+    : undefined;
+
+/**
  * The first text that a process handles takes longer, because the compression has to learn its
  * built-in text. That belongs to loading, not to the times shown for one code.
  */
-const ready = init().then(() => {
+const ready = init(source).then(() => {
   const encoder = new Encoder();
   encoder.encode(utf8.encode(" "));
   return encoder;
 });
-/** Images that the encoder holds, by the number the page gave them. */
-const applied = { outline: undefined, picture: undefined };
+/**
+ * Images that the encoder holds, by the number the page gave them, or `null` after one could not be
+ * opened, when the encoder still holds the one before.
+ */
+const applied = { shape: undefined, picture: undefined, logo: undefined };
 
 /** About the most bytes that a text like the latest one may have. */
 let limit;
@@ -40,17 +52,21 @@ function timed(work) {
   return [value, performance.now() - start];
 }
 
-async function applyImages(encoder, { outline, picture, pictureRole }) {
-  if (applied.outline !== outline?.id) {
-    applied.outline = undefined;
-    encoder.setOutline(outline && (await bytes(outline.file)));
-    applied.outline = outline?.id;
+async function applyImages(encoder, { shape, picture, logo }) {
+  if (applied.shape !== shape?.id) {
+    applied.shape = null;
+    encoder.setShape(shape && (await bytes(shape.file)));
+    applied.shape = shape?.id;
   }
-  const key = picture && `${picture.id} ${pictureRole}`;
-  if (applied.picture !== key) {
-    applied.picture = undefined;
-    encoder.setPicture(picture && (await bytes(picture.file)), pictureRole);
-    applied.picture = key;
+  if (applied.picture !== picture?.id) {
+    applied.picture = null;
+    encoder.setPicture(picture && (await bytes(picture.file)));
+    applied.picture = picture?.id;
+  }
+  if (applied.logo !== logo?.id) {
+    applied.logo = null;
+    encoder.setLogo(logo && (await bytes(logo.file)));
+    applied.logo = logo?.id;
   }
 }
 
@@ -64,10 +80,12 @@ const tasks = {
     limit = undefined;
     await applyImages(encoder, settings);
     encoder.setPalette(settings.palette);
-    encoder.setProtection(settings.protection);
+    encoder.setErrorCorrection(settings.errorCorrection);
     encoder.setSide(settings.side);
-    encoder.setShape(settings.shape);
-    encoder.setGrout(settings.grout);
+    encoder.setSquareStyle(settings.squareStyle);
+    encoder.setOutlineColor(settings.outlineColor);
+    encoder.setOutlineWidth(settings.outlineWidth);
+    encoder.setBackground(settings.background);
     encoder.setTransparent(settings.transparent);
     encoder.setImagePixels(settings.imagePixels);
     const message = utf8.encode(text);
@@ -85,9 +103,9 @@ const tasks = {
     const [, drawTime] = timed(() => encoder.draw());
     encoder.check(utf8.encode(text));
     const rgba = encoder.rgba();
-    const { pixels, tilePixels, side, parity, colors } = encoder;
+    const { pixels, squarePixels, side, errorCorrectionShare, colors } = encoder;
     return {
-      result: { rgba, pixels, tilePixels, side, parity, colors, drawTime },
+      result: { rgba, pixels, squarePixels, side, errorCorrectionShare, colors, drawTime },
       transfer: [rgba.buffer],
     };
   },
@@ -104,18 +122,18 @@ const tasks = {
   async decode({ file }) {
     const photo = await bytes(file);
     const [reading, decodeTime] = timed(() => decode(photo));
-    const { width, height, problems, unreadCorners } = reading;
+    const { width, height, errors, unreadableCorners } = reading;
     const codes = reading.takeCodes().map((code) => {
       const { text, fileName, corners } = code;
       code.free();
       return { text, fileName, corners };
     });
     reading.free();
-    return { result: { width, height, codes, problems, unreadCorners, decodeTime } };
+    return { result: { width, height, codes, errors, unreadableCorners, decodeTime } };
   },
 
   /** Looks for codes in a frame of the camera, and saves it as a file if one was read. */
-  async scan({ frame }) {
+  async scan({ frame, isQuick }) {
     const { width, height } = frame;
     canvas ??= new OffscreenCanvas(width, height);
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
@@ -123,10 +141,10 @@ const tasks = {
     context.drawImage(frame, 0, 0);
     frame.close();
     const { data } = context.getImageData(0, 0, width, height);
-    const reading = decodePixels(data, width, height, true);
+    const reading = decodePixels(data, width, height, isQuick);
     const codes = reading.takeCodes();
     const isRead = codes.length > 0;
-    const isSeen = reading.unreadCorners.length > 0;
+    const isSeen = reading.unreadableCorners.length > 0;
     for (const code of codes) code.free();
     reading.free();
     return { result: { isSeen, photo: isRead ? await canvas.convertToBlob() : undefined } };
@@ -159,4 +177,7 @@ self.addEventListener("message", ({ data: { id, task, input } }) => {
     }
   });
 });
-ready.catch((error) => self.postMessage({ failed: error.message }));
+ready.then(
+  () => self.postMessage({ isReady: true }),
+  (error) => self.postMessage({ failed: error.message }),
+);

@@ -35,7 +35,7 @@ const MIN_PLACED: usize = 3;
 const MIN_JUDGED: usize = 5;
 /// Offsets, in lattice steps, between two anchors that are not too far apart.
 const OFFSETS: [(i32, i32); 6] = [(1, 0), (1, 1), (2, 0), (2, 1), (1, 2), (2, 2)];
-/// Shortest and longest lattice step, relative to the smallest and largest module of a scale.
+/// Shortest and longest lattice step, relative to the smallest and largest square of a scale.
 /// Steep photos shorten steps along one axis.
 const STEPS: (f32, f32) = (0.45, 1.6);
 
@@ -52,23 +52,23 @@ struct Pose {
 /// # Arguments
 ///
 /// * `crossings` - Crossings of `image`, strongest first.
-/// * `scale` - Module sizes to look for.
-/// * `least_module` - Smallest module, in pixels, that is worth looking for.
+/// * `scale` - Square sizes to look for.
+/// * `least_square` - Smallest square, in pixels, that is worth looking for.
 /// * `image` - The photo, and its windows, which continue the lattices.
 pub(crate) fn find_poses(
     crossings: &[Crossing],
     scale: Scale,
-    least_module: f32,
+    least_square: f32,
     (image, windows): (&RgbImage, &Windows),
 ) -> Vec<Anchorage> {
     /// Most lattices.
     const LIMIT: usize = 6;
-    let modules = (
-        (STEPS.0 * scale.module_range.0).max(least_module),
-        STEPS.1 * scale.module_range.1,
+    let squares = (
+        (STEPS.0 * scale.square_range.0).max(least_square),
+        STEPS.1 * scale.square_range.1,
     );
-    let [smallest, .., largest] = Pitch::ALL.map(|pitch| pitch.modules() as f32);
-    let steps = (modules.0 * smallest, modules.1 * largest);
+    let [smallest, .., largest] = Pitch::ALL.map(|pitch| pitch.squares() as f32);
+    let steps = (squares.0 * smallest, squares.1 * largest);
     let neighborhood = Neighborhood::new(crossings, 0.5 * steps.0);
     let mut poses = (0..crossings.len().min(SEEDS))
         .into_par_iter()

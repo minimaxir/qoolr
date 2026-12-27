@@ -1,4 +1,4 @@
-//! Pages with several symbols, and bent paper.
+//! Pages with several codes, and bent paper.
 
 use super::camera::Rng;
 use image::{Rgb, RgbImage, imageops};
@@ -36,21 +36,21 @@ pub(crate) fn bend(source: &RgbImage, flatten: impl Fn(f32, f32) -> (f32, f32)) 
     })
 }
 
-/// Lays `symbols` of equal size out in rows, `gap` pixels apart.
-pub(crate) fn sheet(symbols: &[RgbImage], columns: usize, gap: u32) -> RgbImage {
-    let side = symbols[0].width();
-    let rows = symbols.len().div_ceil(columns) as u32;
+/// Lays `codes` of equal size out in rows, `gap` pixels apart.
+pub(crate) fn sheet(codes: &[RgbImage], columns: usize, gap: u32) -> RgbImage {
+    let side = codes[0].width();
+    let rows = codes.len().div_ceil(columns) as u32;
     let length = |count: u32| count * (side + gap) + gap;
     let mut page = RgbImage::from_pixel(length(columns as u32), length(rows), Rgb([235; 3]));
-    for (index, symbol) in symbols.iter().enumerate() {
+    for (index, code) in codes.iter().enumerate() {
         let at = |position: usize| i64::from(gap + position as u32 * (side + gap));
-        imageops::replace(&mut page, symbol, at(index % columns), at(index / columns));
+        imageops::replace(&mut page, code, at(index % columns), at(index / columns));
     }
     page
 }
 
 /// A scene of squares with stripes, checkerboards, waves, speckle and shades, all of which
-/// have more contrast than a photographed symbol.
+/// have more contrast than a photographed code.
 pub(crate) fn busy_scene(width: u32, height: u32, seed: u64) -> RgbImage {
     const SQUARE: u32 = 160;
     let mut rng = Rng::new(seed);

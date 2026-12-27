@@ -7,6 +7,7 @@ pub mod cli;
 mod codec;
 mod config;
 mod constellation;
+mod cover;
 mod decode;
 mod detect;
 mod encode;
@@ -23,7 +24,6 @@ mod ldpc;
 mod linear;
 mod locate;
 mod lossless;
-mod mask;
 mod message;
 mod mixer;
 mod mixing;
@@ -32,7 +32,6 @@ mod open;
 mod overlay;
 mod palette;
 mod parallel;
-mod payload;
 mod pose;
 mod pyramid;
 #[cfg(feature = "python")]
@@ -41,29 +40,31 @@ mod render;
 mod rescue;
 mod sample;
 mod shade;
+mod shape;
 mod steer;
 mod tables;
 mod trust;
+mod unpacked;
 
 /// Gradients for [`Palette::gradient`].
 pub use colorous;
-pub use config::{QoolrConfig, Redundancy, capacity_bytes, side_for_footprint};
+pub use config::{ErrorCorrection, QoolrConfig, capacity_bytes, side_for_footprint};
 pub use decode::{
-    Corners, DecodeOptions, DecodedImage, DecodedSymbol, UnreadableSymbol, decode_all,
-    decode_burst, decode_image,
+    Corners, DecodeOptions, DecodedCode, DecodedImage, UnreadableCode, decode_all, decode_burst,
+    decode_image,
 };
-pub use encode::{Symbol, encode_bytes, encode_image};
+pub use encode::{Code, encode_bytes, encode_image};
 pub use error::{QoolrError, QoolrResult};
 /// Image types used by this crate.
 pub use image;
 pub use layout::SIDES;
-pub use mask::Mask;
+pub use message::Message;
 pub use mosaic::{Picture, encode_picture};
 pub use open::open_image;
 pub use overlay::{Logo, LogoPosition};
 pub use palette::{Palette, parse_color};
-pub use payload::Payload;
-pub use render::{Drawing, ModuleShape};
+pub use render::{Drawing, SquareStyle};
+pub use shape::Shape;
 
 /// Compiles the examples of the read-me.
 #[cfg(all(doctest, feature = "icons"))]

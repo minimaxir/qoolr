@@ -1,4 +1,4 @@
-//! Reads a located symbol into lighting-corrected samples on its own grid.
+//! Reads a located code into lighting-corrected samples on its own grid.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -12,9 +12,9 @@ use crate::layout::{ANCHOR, Format};
 use crate::linear::{AreaSums, to_light};
 use crate::locate::Placement;
 
-/// Samples per module along each axis.
+/// Samples per square along each axis.
 const DENSITY: usize = 2;
-/// Extra samples kept on every side of the symbol for the equalizer's window.
+/// Extra samples kept on every side of the code for the equalizer's window.
 pub(crate) const PADDING: usize = 2;
 /// Contrast of an anchor, relative to the typical one, below which it is ignored.
 const MIN_GAIN: f32 = 0.35;
@@ -22,36 +22,36 @@ const MIN_GAIN: f32 = 0.35;
 /// bright the light is.
 const MIN_CHANNEL_CONTRAST: f32 = 0.5;
 
-/// Modules per side of the smallest area that can be told to be plain.
+/// Squares per side of the smallest area that can be told to be plain.
 const BLANK_SIDE: usize = 4;
-/// Largest variance of the colors in a plain area, relative to the whole symbol.
+/// Largest variance of the colors in a plain area, relative to the whole code.
 const MAX_BLANK_VARIANCE: f64 = 0.02;
-/// Largest squared distance to the color of a plain area at which a module next to it
+/// Largest squared distance to the color of a plain area at which a square next to it
 /// belongs to it, relative to the same variance.
 const MAX_BLANK_DISTANCE: f64 = 0.1;
 
-/// Hidden neighbors, out of 8, of a module that stands alone in a plain area.
+/// Hidden neighbors, out of 8, of a square that stands alone in a plain area.
 const MIN_HIDDEN_NEIGHBORS: usize = 6;
-/// Fewest modules of a plain area for each one that stands alone in it. In a flat part of a
+/// Fewest squares of a plain area for each one that stands alone in it. In a flat part of a
 /// picture there are more, because pilots and random bits interrupt it.
-const MODULES_PER_ISLAND: usize = 80;
+const SQUARES_PER_ISLAND: usize = 80;
 
 /// Light in the scale the filter works in, for each 8-bit value. Blur can only be undone
 /// exactly in linear light, but noise is more even in its square root. This is in between.
 static BRIGHTNESS: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|value| to_light(value as f32).powf(0.75)));
 
-/// Half-module samples of a symbol with uneven lighting removed.
+/// Half-square samples of a code with uneven lighting removed.
 #[derive(Debug, Clone)]
 pub(crate) struct Field {
     stride: usize,
     samples: Vec<[f32; 3]>,
-    /// Modules inside the photo that show more than a plain area, row-major.
+    /// Squares inside the photo that show more than a plain area, row-major.
     pub(crate) visible: Vec<bool>,
 }
 
 impl Field {
-    /// Samples the symbol at `placement` from `image`.
+    /// Samples the code at `placement` from `image`.
     pub(crate) fn new(image: &RgbImage, placement: &Placement, side: usize) -> Self {
         let stride = DENSITY * side + 2 * PADDING;
         let limits = (image.width() as f32 - 1.0, image.height() as f32 - 1.0);
@@ -100,12 +100,12 @@ impl Field {
     fn hide_blanks(&mut self, side: usize) {
         let mut visible = std::mem::take(&mut self.visible);
         hide_plain_areas(&mut visible, side, |row, column| {
-            self.module_color(row, column)
+            self.square_color(row, column)
         });
         self.visible = visible;
     }
 
-    /// Copies the `window x window` samples around module `(row, column)` into `output`.
+    /// Copies the `window x window` samples around square `(row, column)` into `output`.
     pub(crate) fn window(&self, row: usize, column: usize, output: &mut [[f32; 3]]) {
         const WINDOW: usize = Field::WINDOW;
         for (offset, line) in output.as_chunks_mut::<WINDOW>().0.iter_mut().enumerate() {
@@ -114,11 +114,11 @@ impl Field {
         }
     }
 
-    /// Samples per axis seen by the equalizer: the module plus one more on each side.
+    /// Samples per axis seen by the equalizer: the square plus one more on each side.
     pub(crate) const WINDOW: usize = DENSITY + 2 * PADDING;
 
-    /// Mean of the four middle samples of a module.
-    pub(crate) fn module_color(&self, row: usize, column: usize) -> [f32; 3] {
+    /// Mean of the four middle samples of a square.
+    pub(crate) fn square_color(&self, row: usize, column: usize) -> [f32; 3] {
         let corner = (row * DENSITY + PADDING) * self.stride + column * DENSITY + PADDING;
         self.square_mean(corner)
     }
@@ -145,7 +145,7 @@ impl Field {
     /// Works for any two anchor colors, because only changes relative to the typical
     /// anchor matter.
     fn correct_lighting(&mut self, format: Format) {
-        let (tiles, pitch) = (format.size.tiles, format.size.pitch.modules());
+        let (tiles, pitch) = (format.size.tiles, format.size.pitch.squares());
         let per_side = tiles + 1;
         let anchors = (0..per_side * per_side)
             .map(|index| self.anchor_colors(format, index / per_side, index % per_side))
@@ -194,8 +194,8 @@ impl Field {
 
         let stride = self.stride;
         let place = |index: usize| {
-            let module = (index as f32 - PADDING as f32 + 0.5) / DENSITY as f32;
-            let lattice = ((module - ANCHOR as f32 / 2.0) / pitch as f32).clamp(0.0, tiles as f32);
+            let square = (index as f32 - PADDING as f32 + 0.5) / DENSITY as f32;
+            let lattice = ((square - ANCHOR as f32 / 2.0) / pitch as f32).clamp(0.0, tiles as f32);
             let cell = (lattice as usize).min(tiles - 1);
             (cell, lattice - cell as f32)
         };
@@ -221,7 +221,7 @@ impl Field {
 
     /// Dark color of one anchor, and the difference from its dark to its light color.
     fn anchor_colors(&self, format: Format, row: usize, column: usize) -> ([f32; 3], [f32; 3]) {
-        let tile = format.size.pitch.modules() * DENSITY;
+        let tile = format.size.pitch.squares() * DENSITY;
         let origin = (row * tile + PADDING) * self.stride + column * tile + PADDING;
         let diagonal = |first: (usize, usize), second: (usize, usize)| -> [f32; 3] {
             let [a, b] = [first, second].map(|(down, across)| {
@@ -241,16 +241,16 @@ impl Field {
     }
 }
 
-/// Marks plain areas and the modules at their edges as invisible.
+/// Marks plain areas and the squares at their edges as invisible.
 ///
-/// The scrambler leaves no such areas in a symbol, so they cover it or lie outside of
-/// its outline, and their known modules would teach a filter wrong colors.
+/// The scrambler leaves no such areas in a code, so they cover it or lie outside of
+/// its outline, and their known squares would teach a filter wrong colors.
 ///
 /// # Arguments
 ///
-/// * `visible` - Whether each module can be seen, row by row, changed in place.
-/// * `side` - Modules per side.
-/// * `color` - Color of the module in a row and column.
+/// * `visible` - Whether each square can be seen, row by row, changed in place.
+/// * `side` - Squares per side.
+/// * `color` - Color of the square in a row and column.
 pub(crate) fn hide_plain_areas(
     visible: &mut [bool],
     side: usize,
@@ -261,24 +261,24 @@ pub(crate) fn hide_plain_areas(
         [r, g, b, r * r + g * g + b * b, 1.0]
     });
     let statistics = |columns: Range<usize>, rows: Range<usize>| {
-        let [r, g, b, squares, count] = sums.within(columns, rows);
+        let [r, g, b, squared, count] = sums.within(columns, rows);
         let mean = [r, g, b].map(|sum| sum / count);
         let power = mean.iter().map(|value| value * value).sum::<f64>();
-        (mean, squares / count - power)
+        (mean, squared / count - power)
     };
     let (_, typical) = statistics(0..side, 0..side);
-    // Hidden modules whose neighbors are still to be looked at, with the area's color.
+    // Hidden squares whose neighbors are still to be looked at, with the area's color.
     let mut edge = Vec::new();
     for row in 0..=side - BLANK_SIDE {
         for column in 0..=side - BLANK_SIDE {
             let (rows, columns) = (row..row + BLANK_SIDE, column..column + BLANK_SIDE);
             let (mean, variance) = statistics(columns.clone(), rows.clone());
             if variance < MAX_BLANK_VARIANCE * typical {
-                let modules = rows.flat_map(|row| columns.clone().map(move |column| (row, column)));
+                let squares = rows.flat_map(|row| columns.clone().map(move |column| (row, column)));
                 edge.extend(
-                    modules
+                    squares
                         .filter(|(row, column)| std::mem::take(&mut visible[row * side + column]))
-                        .map(|module| (module, mean)),
+                        .map(|square| (square, mean)),
                 );
             }
         }
@@ -286,13 +286,13 @@ pub(crate) fn hide_plain_areas(
     let mut hidden = Vec::new();
     // Squares do not fill rounded areas, but leave less than their own width.
     for _ in 1..BLANK_SIDE {
-        for (module, mean) in std::mem::take(&mut edge) {
-            hidden.push(module.0 * side + module.1);
-            for (row, column) in surrounding(module, side) {
+        for (square, mean) in std::mem::take(&mut edge) {
+            hidden.push(square.0 * side + square.1);
+            for (row, column) in surrounding(square, side) {
                 let color = color(row, column).map(f64::from);
                 let offsets = color.iter().zip(mean).map(|(value, mean)| value - mean);
                 let distance = offsets.map(|offset| offset * offset).sum::<f64>();
-                let is_adjacent = row == module.0 || column == module.1;
+                let is_adjacent = row == square.0 || column == square.1;
                 if is_adjacent
                     && distance < MAX_BLANK_DISTANCE * typical
                     && std::mem::take(&mut visible[row * side + column])
@@ -304,25 +304,25 @@ pub(crate) fn hide_plain_areas(
     }
     hidden.extend(edge.iter().map(|((row, column), _)| row * side + column));
     reveal_pictures(visible, side, hidden);
-    // What is left between an area and the data is an outline or a cut module.
+    // What is left between an area and the data is an outline or a cut square.
     let hidden = (0..side * side)
-        .filter(|&module| !visible[module])
+        .filter(|&square| !visible[square])
         .collect::<Vec<_>>();
-    for module in hidden {
-        for (row, column) in surrounding((module / side, module % side), side) {
+    for square in hidden {
+        for (row, column) in surrounding((square / side, square % side), side) {
             visible[row * side + column] = false;
         }
     }
 }
 
-/// Makes those areas of the `hidden` modules visible again that are flat parts of a picture.
+/// Makes those areas of the `hidden` squares visible again that are flat parts of a picture.
 fn reveal_pictures(visible: &mut [bool], side: usize, hidden: Vec<usize>) {
     if hidden.is_empty() {
         return;
     }
     let mut is_new = vec![false; visible.len()];
-    for &module in &hidden {
-        is_new[module] = true;
+    for &square in &hidden {
+        is_new[square] = true;
     }
     let mut revealed = Vec::new();
     for start in hidden {
@@ -332,9 +332,9 @@ fn reveal_pictures(visible: &mut [bool], side: usize, hidden: Vec<usize>) {
         let mut area = vec![start];
         let mut islands = HashSet::new();
         let mut index = 0;
-        while let Some(&module) = area.get(index) {
+        while let Some(&square) = area.get(index) {
             index += 1;
-            for (row, column) in surrounding((module / side, module % side), side) {
+            for (row, column) in surrounding((square / side, square % side), side) {
                 let other = row * side + column;
                 if std::mem::take(&mut is_new[other]) {
                     area.push(other);
@@ -347,16 +347,16 @@ fn reveal_pictures(visible: &mut [bool], side: usize, hidden: Vec<usize>) {
                 }
             }
         }
-        if islands.len() * MODULES_PER_ISLAND > area.len() {
+        if islands.len() * SQUARES_PER_ISLAND > area.len() {
             revealed.extend(area);
         }
     }
-    for module in revealed {
-        visible[module] = true;
+    for square in revealed {
+        visible[square] = true;
     }
 }
 
-/// The module at `(row, column)` and its up to eight neighbors.
+/// The square at `(row, column)` and its up to eight neighbors.
 pub(crate) fn surrounding(
     (row, column): (usize, usize),
     side: usize,
@@ -483,14 +483,14 @@ pub(crate) mod tests {
     use super::*;
     use crate::hash::mix;
 
-    /// A perfect view of a symbol with `side` modules per side.
+    /// A perfect view of a code with `side` squares per side.
     pub(crate) fn clear_field(side: usize, color: impl Fn(usize, usize) -> [f32; 3]) -> Field {
         let stride = DENSITY * side + 2 * PADDING;
-        let module = |sample: usize| (sample.saturating_sub(PADDING) / DENSITY).min(side - 1);
+        let square = |sample: usize| (sample.saturating_sub(PADDING) / DENSITY).min(side - 1);
         Field {
             stride,
             samples: (0..stride * stride)
-                .map(|index| color(module(index / stride), module(index % stride)))
+                .map(|index| color(square(index / stride), square(index % stride)))
                 .collect(),
             visible: vec![true; side * side],
         }
@@ -523,20 +523,20 @@ pub(crate) mod tests {
             }
         });
         field.hide_blanks(side);
-        for (module, visible) in field.visible.iter().enumerate() {
-            let distance = distance(module / side, module % side);
+        for (square, visible) in field.visible.iter().enumerate() {
+            let distance = distance(square / side, square % side);
             if distance > 20.0 {
-                assert!(!visible, "{module} is outside");
+                assert!(!visible, "{square} is outside");
             } else if distance < 17.0 {
-                assert!(visible, "{module} is inside");
+                assert!(visible, "{square} is inside");
             }
         }
     }
 
     #[test]
-    fn windows_surround_their_module() {
+    fn windows_surround_their_square() {
         let field = clear_field(9, |row, column| [row as f32, column as f32, 0.0]);
-        assert_eq!(field.module_color(4, 7), [4.0, 7.0, 0.0]);
+        assert_eq!(field.square_color(4, 7), [4.0, 7.0, 0.0]);
         let mut window = [[0.0; 3]; Field::WINDOW * Field::WINDOW];
         field.window(4, 7, &mut window);
         assert_eq!(window[0], [3.0, 6.0, 0.0]);

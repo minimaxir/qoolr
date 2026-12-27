@@ -34,6 +34,11 @@ fn main(py: Python<'_>) -> PyResult<u8> {
 mod qoolr {
     use pyo3::prelude::*;
 
+    /// Version of the package.
+    #[pymodule_export]
+    #[allow(non_upper_case_globals)]
+    const __version__: &str = env!("CARGO_PKG_VERSION");
+
     /// Adds what is not meant for programs that import the module.
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -42,14 +47,14 @@ mod qoolr {
 
     #[pymodule_export]
     use super::decode::{
-        DecodedImage, DecodedSymbol, UnreadableSymbol, decode, decode_all, decode_burst,
+        DecodedCode, DecodedImage, UnreadableCode, decode, decode_all, decode_burst,
     };
     #[pymodule_export]
-    use super::draw::{Backdrop, Logo, Style, Symbol};
+    use super::draw::{Code, Logo, Style, Watermark};
     #[pymodule_export]
     use super::encode::{
-        Mask, Palette, Picture, QoolrConfig, capacity_bytes, encode, side_for_footprint,
+        Palette, Picture, QoolrConfig, Shape, capacity_bytes, encode, side_for_footprint,
     };
     #[pymodule_export]
-    use super::error::{NotFoundError, PayloadTooLargeError, QoolrError, UnreadableError};
+    use super::error::{MessageTooLongError, NotFoundError, QoolrError, UnreadableError};
 }

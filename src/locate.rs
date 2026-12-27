@@ -1,4 +1,4 @@
-//! Works out which symbol a lattice belongs to and maps its modules to pixels.
+//! Works out which code a lattice belongs to and maps its squares to pixels.
 
 use std::f32::consts::TAU;
 use std::ops::{Add, Neg, Range, RangeInclusive, Sub};
@@ -37,8 +37,8 @@ const MISMATCH_LOSS: f32 = 2.5;
 const ABSENCE_LOSS: f32 = 0.5;
 /// Absent anchors beyond this many add nothing: one sticker hides many at once.
 const MAX_ABSENCES: i32 = 10;
-/// Log-likelihood lost per lattice anchor that lies outside the symbol. It may belong to
-/// a neighboring symbol.
+/// Log-likelihood lost per lattice anchor that lies outside the code. It may belong to
+/// a neighboring code.
 const OUTSIDE_LOSS: f32 = 0.5;
 /// Outside anchors beyond this many add nothing.
 const MAX_OUTSIDE: usize = 10;
@@ -53,21 +53,21 @@ const CROSSING_STIFFNESS: f32 = 0.1;
 /// Resistances to bending tried for the surface through the matched anchors. A stiffer one
 /// averages out more of their errors.
 const STIFFNESSES: [f32; 3] = [5.0, 0.2, 0.01];
-/// Typical distance between anchors and a surface, in modules, that shows sharper bends.
+/// Typical distance between anchors and a surface, in squares, that shows sharper bends.
 const MAX_SURFACE_ERROR: f32 = 0.06;
 /// The same in pixels. Finer measurements are not possible.
 const MAX_PIXEL_ERROR: f32 = 0.15;
 /// Most rounds of matching anchors.
 const MAX_PASSES: usize = 4;
-/// Farthest a matched anchor may stray from its neighbors' trend, in modules.
+/// Farthest a matched anchor may stray from its neighbors' trend, in squares.
 const MAX_ANCHOR_STRAY: f32 = 0.4;
 /// Normalized correlation below which an anchor counts as covered.
 const MIN_ANCHOR_MATCH: f32 = 0.6;
 
-/// Log-likelihood from which on the anchors alone are trusted to tell a whole symbol. One of
+/// Log-likelihood from which on the anchors alone are trusted to tell a whole code. One of
 /// sixteen anchors may be misread.
 const MIN_WHOLE_SCORE: f32 = 7.0;
-/// The same for symbols with nine anchors, of which one may be missing.
+/// The same for codes with nine anchors, of which one may be missing.
 const MIN_COMPACT_SCORE: f32 = 4.8;
 
 /// One of the eight ways a square lattice can lie in the image, plus an origin.
@@ -90,7 +90,7 @@ impl Orientation {
         })
     }
 
-    /// Detected lattice coordinates to symbol `(column, row)`.
+    /// Detected lattice coordinates to code `(column, row)`.
     fn apply(self, (a, b): (i32, i32)) -> (i32, i32) {
         let (column, row) = if self.transposed { (b, a) } else { (a, b) };
         (
@@ -104,10 +104,10 @@ impl Orientation {
         self.flip_column != self.flip_row
     }
 
-    /// Symbol `(column, row)` to detected lattice coordinates, at any position.
-    fn invert(self, symbol: Point) -> Point {
-        let column = flip(symbol.x - self.origin.0 as f32, self.flip_column);
-        let row = flip(symbol.y - self.origin.1 as f32, self.flip_row);
+    /// Code `(column, row)` to detected lattice coordinates, at any position.
+    fn invert(self, code: Point) -> Point {
+        let column = flip(code.x - self.origin.0 as f32, self.flip_column);
+        let row = flip(code.y - self.origin.1 as f32, self.flip_row);
         if self.transposed {
             Point::new(row, column)
         } else {
@@ -154,7 +154,7 @@ impl Reading {
     }
 }
 
-/// An orientation and symbol size that the pilots support.
+/// An orientation and code size that the pilots support.
 struct Supported {
     orientation: Orientation,
     size: Size,
@@ -165,21 +165,21 @@ struct Supported {
     inflation: f32,
 }
 
-/// The modules around a lattice if its anchors have some pitch, sampled once and compared with
+/// The squares around a lattice if its anchors have some pitch, sampled once and compared with
 /// many readings.
 struct Surroundings {
     pitch: Pitch,
     mosaic: Mosaic,
-    /// Lattice node whose anchor starts at the mosaic's first module.
+    /// Lattice node whose anchor starts at the mosaic's first square.
     first: (i32, i32),
-    /// Tiles per side of the largest symbol of which the photo can show enough.
+    /// Tiles per side of the largest code of which the photo can show enough.
     largest: usize,
 }
 
-/// Tiles per side of the largest symbol that could be read if it filled a photo with the given
+/// Tiles per side of the largest code that could be read if it filled a photo with the given
 /// width and height, in which `lattice` was found.
-fn largest_symbol(lattice: &Lattice, (width, height): (f32, f32)) -> usize {
-    /// Smallest share of a symbol worth looking for. Only the shortest messages need less.
+fn largest_code(lattice: &Lattice, (width, height): (f32, f32)) -> usize {
+    /// Smallest share of a code worth looking for. Only the shortest messages need less.
     const MIN_SHARE: f32 = 1.0 / 16.0;
     let (left, top, right, bottom) = lattice.bounds();
     let reach = MAX_TILES as i32;
@@ -195,7 +195,7 @@ fn largest_symbol(lattice: &Lattice, (width, height): (f32, f32)) -> usize {
     (shown.count() as f32 / MIN_SHARE).sqrt() as usize
 }
 
-/// Lattice nodes around which the symbol seems to be uncovered.
+/// Lattice nodes around which the code seems to be uncovered.
 struct OpenNodes {
     columns: usize,
     is_open: Vec<bool>,
@@ -220,16 +220,16 @@ impl OpenNodes {
         Self { columns, is_open }
     }
 
-    /// True if the node nearest to the module at `(column, row)` is open.
+    /// True if the node nearest to the square at `(column, row)` is open.
     fn shows(&self, pitch: Pitch, column: usize, row: usize) -> bool {
         self.is_open[nearest_node(pitch, row) * self.columns + nearest_node(pitch, column)]
     }
 }
 
-/// Index of the anchor nearest to the module at index `module`, along one axis.
-fn nearest_node(pitch: Pitch, module: usize) -> usize {
-    let pitch = pitch.modules();
-    (module + pitch / 2).saturating_sub(ANCHOR / 2) / pitch
+/// Index of the anchor nearest to the square at index `square`, along one axis.
+fn nearest_node(pitch: Pitch, square: usize) -> usize {
+    let pitch = pitch.squares();
+    (square + pitch / 2).saturating_sub(ANCHOR / 2) / pitch
 }
 
 impl Surroundings {
@@ -241,7 +241,7 @@ impl Surroundings {
         let open = OpenNodes::new(lattice, (left - 1, top - 1), (right + 1, bottom + 1));
         let size = (image.width() as f32 / zoom, image.height() as f32 / zoom);
         let sizes = pitch.tiles();
-        let largest = largest_symbol(lattice, size).clamp(*sizes.start(), *sizes.end());
+        let largest = largest_code(lattice, size).clamp(*sizes.start(), *sizes.end());
         Self::over(
             (lattice, pitch),
             (Bounds((left, top), (right, bottom)), open),
@@ -258,14 +258,14 @@ impl Surroundings {
         largest: usize,
     ) -> Self {
         let first = (left - 1, top - 1);
-        let modules = |low: i32, high: i32| {
+        let squares = |low: i32, high: i32| {
             let tiles = (high - low + 2) as usize;
             Size { tiles, pitch }.side()
         };
-        let size = (modules(left, right), modules(top, bottom));
+        let size = (squares(left, right), squares(top, bottom));
         let nodes = |first: i32, count: usize| Steps {
-            first: first as f32 + (0.5 - ANCHOR as f32 / 2.0) / pitch.modules() as f32,
-            step: 1.0 / pitch.modules() as f32,
+            first: first as f32 + (0.5 - ANCHOR as f32 / 2.0) / pitch.squares() as f32,
+            step: 1.0 / pitch.squares() as f32,
             count,
         };
         let raster = lattice.raster((nodes(first.0, size.0), nodes(first.1, size.1)), zoom);
@@ -280,10 +280,10 @@ impl Surroundings {
         }
     }
 
-    /// Mosaic index of the symbol's first module and steps to the next column and row, for
+    /// Mosaic index of the code's first square and steps to the next column and row, for
     /// an assumed orientation.
     fn walk(&self, orientation: Orientation) -> (isize, isize, isize) {
-        let pitch = self.pitch.modules() as isize;
+        let pitch = self.pitch.squares() as isize;
         let along = |origin: i32, is_flipped: bool| {
             let offset = -origin as isize * pitch;
             if is_flipped {
@@ -305,9 +305,9 @@ impl Surroundings {
         (corner, column.1 * column_scale, row.1 * row_scale)
     }
 
-    /// The same for a symbol that starts at the first corner of a lattice `turned` this way.
+    /// The same for a code that starts at the first corner of a lattice `turned` this way.
     fn walk_from_corner(&self, bounds: Bounds, turned: Orientation) -> (isize, isize, isize) {
-        let (low, _) = bounds.within_symbol(turned);
+        let (low, _) = bounds.within_code(turned);
         self.walk(Orientation {
             origin: (turned.origin.0 - low.0, turned.origin.1 - low.1),
             ..turned
@@ -321,14 +321,14 @@ impl Surroundings {
     /// explains. It is one unless the image repeats itself.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
     fn promising(&self, bounds: Bounds, absent: &AbsentAnchors) -> (Vec<Orientation>, f32) {
-        /// Lattice steps that must lie inside the symbol.
+        /// Lattice steps that must lie inside the code.
         const OVERLAP: i32 = 2;
         let pilots = pilots(self.pitch);
         let (block, per_side) = (self.pitch.pilot_block(), self.pitch.blocks_per_side());
-        let blocks_per_tile = (self.pitch.modules() / block) as isize;
+        let blocks_per_tile = (self.pitch.squares() / block) as isize;
         let mut ranked = Vec::new();
         for turned in Orientation::all() {
-            let (low, high) = bounds.within_symbol(turned);
+            let (low, high) = bounds.within_code(turned);
             let open = self.open_blocks(bounds, turned);
             let (rows, columns) = bounds.origins(turned, (self.largest, OVERLAP));
             let columns = clips(self.pitch, columns, (low.0, high.0));
@@ -351,7 +351,7 @@ impl Surroundings {
                     });
                     let orientations = origins.map(|origin| Orientation { origin, ..turned });
                     let is_plausible = |orientation: &Orientation| {
-                        // The smallest symbol that contains the lattice's first corner.
+                        // The smallest code that contains the lattice's first corner.
                         let (column, row) = orientation.origin;
                         let last = (low.0 + column).max(low.1 + row).max(1);
                         absent.within(*orientation, last) <= absent.limit
@@ -362,11 +362,11 @@ impl Surroundings {
                             + (low.0 + column) as isize)
                             * blocks_per_tile;
                         let nats = samples.each_ref().map(|places| {
-                            self.nats(places.iter().map(|&(place, module)| {
+                            self.nats(places.iter().map(|&(place, square)| {
                                 let pilot = pilots[place.wrapping_add_signed(first)];
                                 (
                                     pilot.label(),
-                                    module.wrapping_add_signed(spots[pilot.spot()]),
+                                    square.wrapping_add_signed(spots[pilot.spot()]),
                                 )
                             }))
                         });
@@ -419,7 +419,7 @@ impl Surroundings {
     ///
     /// Origins are whole tiles apart, so they make no difference.
     fn open_blocks(&self, bounds: Bounds, turned: Orientation) -> OpenBlocks {
-        let (low, high) = bounds.within_symbol(turned);
+        let (low, high) = bounds.within_code(turned);
         let walk = self.walk_from_corner(bounds, turned);
         let (rows, columns) = (
             blocks_across(self.pitch, low.1, high.1),
@@ -450,7 +450,7 @@ impl Surroundings {
         nats.into_iter().fold(0.0, f32::max)
     }
 
-    /// Colors of the pilots in every size of symbol under an assumed orientation.
+    /// Colors of the pilots in every size of code under an assumed orientation.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
     fn tallies_by_size(&self, bounds: Bounds, orientation: Orientation) -> Vec<Tally> {
         let walk = self.walk(orientation);
@@ -460,16 +460,16 @@ impl Surroundings {
         for row in rows {
             let pilots = &pilots(self.pitch)[row * per_side..][..per_side];
             for (column, pilot) in columns.clone().zip(&pilots[columns.clone()]) {
-                let Some(module) = pilot.module(block, (row, column)) else {
+                let Some(square) = pilot.square(block, (row, column)) else {
                     continue;
                 };
-                // The smallest symbol that contains the pilot.
-                let last = module.0.max(module.1);
+                // The smallest code that contains the pilot.
+                let last = square.0.max(square.1);
                 let tiles = (last + 1)
                     .saturating_sub(ANCHOR)
-                    .div_ceil(self.pitch.modules());
+                    .div_ceil(self.pitch.squares());
                 self.mosaic
-                    .count(pilot.label(), step(walk, module), &mut tallies[tiles]);
+                    .count(pilot.label(), step(walk, square), &mut tallies[tiles]);
             }
         }
         for tiles in 1..tallies.len() {
@@ -496,9 +496,9 @@ impl OpenBlocks {
         }
     }
 
-    /// Chooses blocks to compare from the `rows` and `columns` that lie inside a symbol.
+    /// Chooses blocks to compare from the `rows` and `columns` that lie inside a code.
     ///
-    /// The first ones are a dense corner, which belongs to a single symbol even if several
+    /// The first ones are a dense corner, which belongs to a single code even if several
     /// share the lattice. The others, if there are any, come from everywhere and still count
     /// if that corner is covered. Blocks in other rows must be gone already.
     fn samples(&self, rows: &Range<usize>, columns: &Range<usize>) -> [Vec<(usize, usize)>; 2] {
@@ -526,7 +526,7 @@ impl OpenBlocks {
 }
 
 /// Groups the `origins` of one axis by the blocks, relative to the lattice's first one, that
-/// lie inside a symbol. `low` and `high` are the lattice's ends for the origin zero.
+/// lie inside a code. `low` and `high` are the lattice's ends for the origin zero.
 fn clips(
     pitch: Pitch,
     origins: RangeInclusive<i32>,
@@ -535,7 +535,7 @@ fn clips(
     let mut groups: Vec<(RangeInclusive<i32>, Range<usize>)> = Vec::new();
     for origin in origins {
         let blocks = blocks_between(pitch, low + origin, high + origin);
-        let first = (low + origin) as isize * (pitch.modules() / pitch.pilot_block()) as isize;
+        let first = (low + origin) as isize * (pitch.squares() / pitch.pilot_block()) as isize;
         let inside =
             blocks.start.saturating_add_signed(-first)..blocks.end.saturating_add_signed(-first);
         match groups.last_mut() {
@@ -548,17 +548,17 @@ fn clips(
 
 /// Number of pilot blocks along one axis from one anchor to another.
 fn blocks_across(pitch: Pitch, low: i32, high: i32) -> usize {
-    (high - low) as usize * pitch.modules() / pitch.pilot_block() + 1
+    (high - low) as usize * pitch.squares() / pitch.pilot_block() + 1
 }
 
-/// Pilot blocks along one axis between two anchors, as far as symbols reach.
+/// Pilot blocks along one axis between two anchors, as far as codes reach.
 fn blocks_between(pitch: Pitch, low: i32, high: i32) -> Range<usize> {
-    let (tile, block) = (pitch.modules(), pitch.pilot_block());
+    let (tile, block) = (pitch.squares(), pitch.pilot_block());
     let end = (high.max(0) as usize * tile).div_ceil(block) + 1;
     low.max(0) as usize * tile / block..end.min(pitch.blocks_per_side())
 }
 
-/// Steps from the first module of a block with this side to each [spot](BlockPilot::spot), for a
+/// Steps from the first square of a block with this side to each [spot](BlockPilot::spot), for a
 /// [walk](Surroundings::walk). The last one leads out of any mosaic.
 fn spot_steps(
     block: usize,
@@ -573,13 +573,13 @@ fn spot_steps(
     })
 }
 
-/// Mosaic index of the module at `(row, column)` when walking through a symbol. The lattice's
-/// margin ensures that modules near its edge do not wrap around.
+/// Mosaic index of the square at `(row, column)` when walking through a code. The lattice's
+/// margin ensures that squares near its edge do not wrap around.
 fn step((corner, across, down): (isize, isize, isize), (row, column): (usize, usize)) -> usize {
     (corner + column as isize * across + row as isize * down) as usize
 }
 
-/// The pilot of a block: its place among the modules times [`MAX_COLORS`] plus its label.
+/// The pilot of a block: its place among the squares times [`MAX_COLORS`] plus its label.
 #[derive(Debug, Clone, Copy)]
 struct BlockPilot(u16);
 
@@ -600,25 +600,25 @@ impl BlockPilot {
         Self((spot * MAX_COLORS) as u16 + u16::from(pilot.label(MAX_BITS)))
     }
 
-    /// Label in a symbol with [`MAX_COLORS`].
+    /// Label in a code with [`MAX_COLORS`].
     fn label(self) -> usize {
         usize::from(self.0) % MAX_COLORS
     }
 
-    /// Row-major index of the module within its block, or [`NOWHERE`](Self::NOWHERE).
+    /// Row-major index of the square within its block, or [`NOWHERE`](Self::NOWHERE).
     fn spot(self) -> usize {
         usize::from(self.0) / MAX_COLORS
     }
 
-    /// Row and column of the module, for the side, row and column of the block.
-    fn module(self, block: usize, (row, column): (usize, usize)) -> Option<(usize, usize)> {
+    /// Row and column of the square, for the side, row and column of the block.
+    fn square(self, block: usize, (row, column): (usize, usize)) -> Option<(usize, usize)> {
         let spot = self.spot();
         (spot != Self::NOWHERE)
             .then_some((row * block + spot / block, column * block + spot % block))
     }
 }
 
-/// Pilots by block of the largest symbol with this pitch. Smaller symbols use its first blocks.
+/// Pilots by block of the largest code with this pitch. Smaller codes use its first blocks.
 fn pilots(pitch: Pitch) -> &'static [BlockPilot] {
     static PILOTS: LazyLock<[Vec<BlockPilot>; Pitch::ALL.len()]> = LazyLock::new(|| {
         Pitch::ALL.map(|pitch| {
@@ -636,29 +636,29 @@ fn pilots(pitch: Pitch) -> &'static [BlockPilot] {
 struct Bounds((i32, i32), (i32, i32));
 
 impl Bounds {
-    /// Corners in symbol coordinates, smaller one first.
-    fn within_symbol(self, orientation: Orientation) -> ((i32, i32), (i32, i32)) {
+    /// Corners in code coordinates, smaller one first.
+    fn within_code(self, orientation: Orientation) -> ((i32, i32), (i32, i32)) {
         let (a, b) = (orientation.apply(self.0), orientation.apply(self.1));
         ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)))
     }
 
-    /// Rows and columns of all origins that put a fair part of the lattice into a symbol with
+    /// Rows and columns of all origins that put a fair part of the lattice into a code with
     /// up to `largest` tiles per side, where at least `overlap` lattice steps lie inside.
     fn origins(
         self,
         turned: Orientation,
         (largest, overlap): (usize, i32),
     ) -> (RangeInclusive<i32>, RangeInclusive<i32>) {
-        let (low, high) = self.within_symbol(turned);
+        let (low, high) = self.within_code(turned);
         let range = |low: i32, high: i32| overlap - high..=largest as i32 - overlap - low;
         (range(low.1, high.1), range(low.0, high.0))
     }
 
-    /// All orientations that put the lattice's first corner within `slack` of the symbol's.
+    /// All orientations that put the lattice's first corner within `slack` of the code's.
     fn aligned(self, slack: i32) -> impl Iterator<Item = Orientation> {
         let offsets = move || -slack..=slack;
         Orientation::all().flat_map(move |turned| {
-            let (low, _) = self.within_symbol(turned);
+            let (low, _) = self.within_code(turned);
             offsets().flat_map(move |row| {
                 offsets().map(move |column| Orientation {
                     origin: (column - low.0, row - low.1),
@@ -670,7 +670,7 @@ impl Bounds {
 
     /// Rows and columns of the pilot blocks that the lattice covers.
     fn blocks(self, pitch: Pitch, orientation: Orientation) -> (Range<usize>, Range<usize>) {
-        let (low, high) = self.within_symbol(orientation);
+        let (low, high) = self.within_code(orientation);
         (
             blocks_between(pitch, low.1, high.1),
             blocks_between(pitch, low.0, high.0),
@@ -678,14 +678,14 @@ impl Bounds {
     }
 }
 
-/// Interprets `lattice` as a symbol that is completely visible, by the bright directions of
+/// Interprets `lattice` as a code that is completely visible, by the bright directions of
 /// its anchors alone.
 ///
 /// This is much faster than [`readings`] and nearly always right for clear photos. The
-/// results are only guesses, because the lattice may cover a part of a symbol or several. There
-/// is more than one if compact symbols of different formats suit the anchors equally well, as
+/// results are only guesses, because the lattice may cover a part of a code or several. There
+/// is more than one if compact codes of different formats suit the anchors equally well, as
 /// they may if a logo hides the anchor in the middle.
-pub(crate) fn whole_symbols(lattice: &Lattice) -> Vec<Reading> {
+pub(crate) fn whole_codes(lattice: &Lattice) -> Vec<Reading> {
     let (left, top, right, bottom) = lattice.bounds();
     let bounds = Bounds((left, top), (right, bottom));
     let tiles = (right - left).max(bottom - top) as usize;
@@ -728,7 +728,7 @@ pub(crate) fn whole_symbols(lattice: &Lattice) -> Vec<Reading> {
 
 /// Lists the most plausible formats and orientations of `lattice`, best first.
 ///
-/// The pilots settle where the lattice lies within its symbol, because their positions do
+/// The pilots settle where the lattice lies within its code, because their positions do
 /// not depend on the format. The bright direction of each anchor then gives one sign; the
 /// signs are compared with those of all sizes and color counts, for all code rates and
 /// both polarities at once with a Walsh-Hadamard transform. Anchors expected inside the
@@ -741,7 +741,7 @@ pub(crate) fn readings(
     photo_size: (usize, usize),
     (image, zoom): (&RgbImage, f32),
 ) -> Vec<Reading> {
-    /// Anchors that rule out symbols with only nine of them. The others would be chance.
+    /// Anchors that rule out codes with only nine of them. The others would be chance.
     const MANY: usize = 18;
     let (left, top, right, bottom) = lattice.bounds();
     let bounds = Bounds((left, top), (right, bottom));
@@ -795,14 +795,14 @@ pub(crate) fn readings(
     readings
 }
 
-/// Log-likelihood ratios of an anchor with a positive and a negative sign to other modules, where
+/// Log-likelihood ratios of an anchor with a positive and a negative sign to other squares, where
 /// the normalized correlation with a positive one is `agreement`.
 pub(crate) fn anchor_nats(agreement: f32) -> [f32; 2] {
     /// Share of anchors that are covered or destroyed.
     const LOST: f32 = 0.4;
     /// Correlation of a partly damaged anchor. All larger ones are equally likely.
     const LEAST: f32 = 0.2;
-    /// Spread of the correlation with random modules.
+    /// Spread of the correlation with random squares.
     const SPREAD: f32 = 0.27;
     let chance = (-0.5 * (agreement / SPREAD).powi(2)).exp() / (SPREAD * TAU.sqrt());
     [agreement, -agreement].map(|value| {
@@ -811,7 +811,7 @@ pub(crate) fn anchor_nats(agreement: f32) -> [f32; 2] {
     })
 }
 
-/// Lists the most plausible symbols on a lattice whose geometry is known, best first.
+/// Lists the most plausible codes on a lattice whose geometry is known, best first.
 ///
 /// All anchors and pilots are judged together, because many of them may show wrong colors.
 ///
@@ -821,8 +821,8 @@ pub(crate) fn readings_on(anchorage: &Anchorage, image: &RgbImage, zoom: f32) ->
     const CHOICES: usize = 1 << 12;
     /// Evidence, in nats, by which a reading may fall short of the best one.
     const DEFICIT: f32 = 10.0;
-    /// Evidence, in nats, that a symbol loses for each e-fold of it outside of the photo.
-    /// Symbols that fit only if most of them is hidden are rarely real.
+    /// Evidence, in nats, that a code loses for each e-fold of it outside of the photo.
+    /// Codes that fit only if most of them is hidden are rarely real.
     const SHARE_WEIGHT: f32 = 10.0;
     let columns = anchorage.columns as i32;
     let nats = anchorage
@@ -865,7 +865,7 @@ pub(crate) fn readings_on(anchorage: &Anchorage, image: &RgbImage, zoom: f32) ->
     readings
 }
 
-/// A symbol that is worth a closer look.
+/// A code that is worth a closer look.
 struct Choice {
     supported: Supported,
     /// Largest evidence, in nats, that anchors and pilots can give.
@@ -881,7 +881,7 @@ fn choices(
 ) -> Vec<Choice> {
     /// Least evidence from the anchors, in nats, and as a share of what all together can give.
     const LEAST: (f32, f32) = (12.0, 0.7);
-    /// Tiles by which a symbol may exceed the lattice.
+    /// Tiles by which a code may exceed the lattice.
     const MAX_EXCESS: usize = 8;
     let (columns, rows) = (anchorage.columns, nats.len() / anchorage.columns);
     let highest = |[positive, negative]: [f32; 2]| positive.max(negative);
@@ -927,7 +927,7 @@ fn choices(
         let origins = rows.flat_map(|row| columns.clone().map(move |column| (column, row)));
         for origin in origins {
             let orientation = Orientation { origin, ..turned };
-            // Larger symbols contain all anchors of smaller ones.
+            // Larger codes contain all anchors of smaller ones.
             sizes.clear();
             sizes.extend(
                 (smallest..=largest)
@@ -959,7 +959,7 @@ fn choices(
 }
 
 impl Anchorage {
-    /// Follows the anchors and the module grid within the symbol of `reading` more closely, and
+    /// Follows the anchors and the square grid within the code of `reading` more closely, and
     /// returns whether the grid is clear enough for that.
     ///
     /// `windows` show the `image` that this was found in. A loose fit trusts anchors whose
@@ -1029,7 +1029,7 @@ impl Anchorage {
         is_found
     }
 
-    /// Share of a symbol's anchors that lie in a photo with the given width and height.
+    /// Share of a code's anchors that lie in a photo with the given width and height.
     fn shown_share(&self, reading: &Reading, (width, height): (f32, f32)) -> f32 {
         let per_side = reading.format.size.tiles + 1;
         let shown = grid(per_side).filter(|&node| {
@@ -1059,7 +1059,7 @@ fn anchor_strays(image: &RgbImage, reading: &Reading, frames: &[Frame]) -> Vec<O
         .collect()
 }
 
-/// Judges every code rate of a symbol with a given number of tiles and bits by the `nats` of
+/// Judges every rate of a code with a given number of tiles and bits by the `nats` of
 /// both signs of each anchor, row by row.
 fn anchor_readings(
     nats: &[[f32; 2]],
@@ -1108,7 +1108,7 @@ fn signs(lattice: &Lattice) -> Vec<((i32, i32), bool)> {
         .collect()
 }
 
-/// Judges every code rate of a symbol with a given number of tiles and bits by the `signs` of
+/// Judges every rate of a code with a given number of tiles and bits by the `signs` of
 /// the anchors, if any lie inside.
 fn rate_readings(
     signs: &[((i32, i32), bool)],
@@ -1147,7 +1147,7 @@ struct AbsentAnchors {
     /// Lattice coordinates of the first table cell.
     first: (i32, i32),
     sums: AreaSums<i32, 1>,
-    /// Most that a symbol on the lattice may have.
+    /// Most that a code on the lattice may have.
     limit: i32,
 }
 
@@ -1179,7 +1179,7 @@ impl AbsentAnchors {
         }
     }
 
-    /// Number of absent anchors in a symbol whose last lattice index is `last`.
+    /// Number of absent anchors in a code whose last lattice index is `last`.
     fn within(&self, orientation: Orientation, last: i32) -> i32 {
         let corner = |index: i32| orientation.invert(Point::new(index as f32, index as f32));
         let (a, b) = (corner(0), corner(last));
@@ -1205,7 +1205,7 @@ fn anchor_sign(lattice: &Lattice, (column, row): (i32, i32), crossing: &Crossing
     (bright.dot(anti) / anti.length()).abs() > (bright.dot(main) / main.length()).abs()
 }
 
-/// Lattice anchors that fall inside a symbol of assumed size, origin and color count,
+/// Lattice anchors that fall inside a code of assumed size, origin and color count,
 /// sorted by the rate mask at their position.
 struct AnchorsInside {
     count: usize,
@@ -1263,7 +1263,7 @@ fn transform<T: Copy + Add<Output = T> + Sub<Output = T>>(scores: &mut [T; RATE_
     }
 }
 
-/// Pixel position of every module of a located symbol.
+/// Pixel position of every square of a located code.
 ///
 /// A smooth surface through all anchors, so lens distortion and curved or wavy paper are
 /// followed instead of averaged.
@@ -1332,7 +1332,7 @@ impl Placement {
         Some(Self::new_on(surface, reading, matched))
     }
 
-    /// Places a symbol on a lattice whose geometry is known.
+    /// Places a code on a lattice whose geometry is known.
     pub(crate) fn on(anchorage: &Anchorage, reading: &Reading, zoom: f32) -> Self {
         let density = anchorage.surface.density();
         let nodes = |per_side: usize, density: f32| {
@@ -1369,30 +1369,30 @@ impl Placement {
         }
     }
 
-    /// Modules per lattice step.
+    /// Squares per lattice step.
     fn pitch(&self) -> f32 {
-        self.format.size.pitch.modules() as f32
+        self.format.size.pitch.squares() as f32
     }
 
-    /// Pixel position of a point given in modules from the symbol's top-left corner.
-    pub(crate) fn pixel(&self, module: Point) -> Point {
+    /// Pixel position of a point given in squares from the code's top-left corner.
+    pub(crate) fn pixel(&self, square: Point) -> Point {
         let anchor = Point::new(ANCHOR as f32 / 2.0, ANCHOR as f32 / 2.0);
         self.surface
-            .pixel(module.minus(anchor).scaled(1.0 / self.pitch()))
+            .pixel(square.minus(anchor).scaled(1.0 / self.pitch()))
     }
 
-    /// Pixel positions of a square grid of points, whose rows and columns lie at `modules`
-    /// from the symbol's top left corner.
-    pub(crate) fn raster(&self, modules: Steps) -> Raster {
+    /// Pixel positions of a square grid of points, whose rows and columns lie at `squares`
+    /// from the code's top left corner.
+    pub(crate) fn raster(&self, squares: Steps) -> Raster {
         let nodes = Steps {
-            first: (modules.first - ANCHOR as f32 / 2.0) / self.pitch(),
-            step: modules.step / self.pitch(),
-            count: modules.count,
+            first: (squares.first - ANCHOR as f32 / 2.0) / self.pitch(),
+            step: squares.step / self.pitch(),
+            count: squares.count,
         };
         self.surface.raster(nodes)
     }
 
-    /// Pixel positions of the symbol's corners, clockwise from its own top left.
+    /// Pixel positions of the code's corners, clockwise from its own top left.
     pub(crate) fn corners(&self) -> Quad {
         let side = self.format.size.side() as f32;
         Quad(
@@ -1401,7 +1401,7 @@ impl Placement {
         )
     }
 
-    /// Samples the middle of every module from `image`, or only of those near anchors that
+    /// Samples the middle of every square from `image`, or only of those near anchors that
     /// were found.
     pub(crate) fn mosaic(&self, image: &RgbImage, only_open: bool) -> Mosaic {
         let side = self.format.size.side();
@@ -1420,13 +1420,13 @@ impl Placement {
         !self.matched.contains(&false)
     }
 
-    /// Whether the anchor nearest to a module was found. Others may be covered.
+    /// Whether the anchor nearest to a square was found. Others may be covered.
     fn is_open(&self, row: usize, column: usize) -> bool {
         let Size { tiles, pitch } = self.format.size;
         self.matched[nearest_node(pitch, row) * (tiles + 1) + nearest_node(pitch, column)]
     }
 
-    /// Evidence from the pilots in `mosaic`, in nats, that a symbol is really there.
+    /// Evidence from the pilots in `mosaic`, in nats, that a code is really there.
     ///
     /// Leaves out the surroundings of anchors that were not found, which may be covered.
     pub(crate) fn evidence(&self, mosaic: &Mosaic) -> f32 {
@@ -1443,7 +1443,7 @@ impl Placement {
     }
 }
 
-/// Map from symbol anchors, by column and row, to pixels.
+/// Map from code anchors, by column and row, to pixels.
 #[derive(Debug, Clone)]
 struct Surface {
     plane: Homography,
@@ -1500,7 +1500,7 @@ impl Surface {
         departures
     }
 
-    /// Bends the surface towards the `measured` shifts of the anchors, whose module grids
+    /// Bends the surface towards the `measured` shifts of the anchors, whose square grids
     /// are `frames`, but no more sharply than necessary.
     fn follow(&mut self, measured: &[Option<Point>], frames: &[Frame]) {
         let measured = self.refit(measured);
@@ -1512,7 +1512,7 @@ impl Surface {
             );
             let errors = measured.iter().zip(&self.shifts).zip(frames);
             let errors = errors.filter_map(|((measured, shift), frame)| {
-                let allowed = MAX_PIXEL_ERROR.max(MAX_SURFACE_ERROR * frame.module());
+                let allowed = MAX_PIXEL_ERROR.max(MAX_SURFACE_ERROR * frame.square());
                 Some(measured.as_ref()?.minus(*shift).length() / allowed)
             });
             if median(errors.collect()) <= 1.0 {
@@ -1548,13 +1548,13 @@ impl Surface {
             .collect()
     }
 
-    /// The module grid around `anchor`.
+    /// The square grid around `anchor`.
     fn frame(&self, anchor: Point, pitch: Pitch) -> Frame {
         Frame::new(anchor, pitch, |at| self.pixel(at))
     }
 }
 
-/// Local module grid at an anchor: its center and one module step along each axis.
+/// Local square grid at an anchor: its center and one square step along each axis.
 #[derive(Debug, Clone, Copy)]
 struct Frame {
     center: Point,
@@ -1563,14 +1563,14 @@ struct Frame {
 }
 
 impl Frame {
-    /// The module grid around `anchor` where `pixel` puts it.
+    /// The square grid around `anchor` where `pixel` puts it.
     fn new(anchor: Point, pitch: Pitch, pixel: impl Fn(Point) -> Point) -> Self {
         // About the reach of the anchor pattern.
-        let reach = 2.25 / pitch.modules() as f32;
+        let reach = 2.25 / pitch.squares() as f32;
         let slope = |dx: f32, dy: f32| {
             let offset = Point::new(dx * reach, dy * reach);
             let span = pixel(anchor.plus(offset)).minus(pixel(anchor.minus(offset)));
-            span.scaled(0.5 / (reach * pitch.modules() as f32))
+            span.scaled(0.5 / (reach * pitch.squares() as f32))
         };
         Self {
             center: pixel(anchor),
@@ -1579,13 +1579,13 @@ impl Frame {
         }
     }
 
-    /// Length of the shorter side of a module.
-    fn module(&self) -> f32 {
+    /// Length of the shorter side of a square.
+    fn square(&self) -> f32 {
         self.right.length().min(self.down.length())
     }
 }
 
-/// Samples per module when looking for an anchor.
+/// Samples per square when looking for an anchor.
 const FINE: usize = 4;
 /// Largest shift of an anchor in samples.
 const REACH: usize = FINE;
@@ -1666,16 +1666,16 @@ impl Patch {
         const COUNT: f32 = (4 * HALF * HALF) as f32;
         let main = self.area(down, across, HALF, HALF).0
             + self.area(down + HALF, across + HALF, HALF, HALF).0;
-        let (sum, squares) = self.area(down, across, 2 * HALF, 2 * HALF);
-        let deviation = (squares / COUNT - (sum / COUNT).powi(2)).max(1.0).sqrt();
+        let (sum, squared) = self.area(down, across, 2 * HALF, 2 * HALF);
+        let deviation = (squared / COUNT - (sum / COUNT).powi(2)).max(1.0).sqrt();
         // `main` holds half the samples; its excess over the mean is the contrast.
         (2.0 * main - sum) / COUNT / deviation
     }
 }
 
-/// Finds the anchor pattern with the given sign within a module of `start`.
+/// Finds the anchor pattern with the given sign within a square of `start`.
 ///
-/// Compares the bright and dark quadrants for every quarter-module shift, then
+/// Compares the bright and dark quadrants for every quarter-square shift, then
 /// interpolates the best one. Returns `None` if nothing there resembles the anchor.
 fn match_anchor(image: &RgbImage, start: &Frame, sign: bool) -> Option<Point> {
     let patch = Patch::new(image, start)?;
@@ -1704,12 +1704,12 @@ fn match_anchor(image: &RgbImage, start: &Frame, sign: bool) -> Option<Point> {
     };
     let fine_down = fine(at(down.wrapping_sub(1), across), at(down + 1, across));
     let fine_across = fine(at(down, across.wrapping_sub(1)), at(down, across + 1));
-    let modules = |index: usize, fine: f32| (index as f32 - REACH as f32 + fine) / FINE as f32;
+    let squares = |index: usize, fine: f32| (index as f32 - REACH as f32 + fine) / FINE as f32;
     Some(
         start
             .center
-            .plus(start.right.scaled(modules(across, fine_across)))
-            .plus(start.down.scaled(modules(down, fine_down))),
+            .plus(start.right.scaled(squares(across, fine_across)))
+            .plus(start.down.scaled(squares(down, fine_down))),
     )
 }
 
@@ -1734,7 +1734,7 @@ fn is_steady(strays: &[Option<Point>], frames: &[Frame], index: usize) -> bool {
     }
     let middle = |axis: fn(&Point) -> f32| median(others.iter().map(axis).collect());
     let expected = Point::new(middle(|stray| stray.x), middle(|stray| stray.y));
-    own.minus(expected).length() <= MAX_ANCHOR_STRAY * frames[index].module()
+    own.minus(expected).length() <= MAX_ANCHOR_STRAY * frames[index].square()
 }
 
 #[cfg(test)]
@@ -1755,15 +1755,15 @@ mod tests {
             })
     }
 
-    /// A drawn symbol, its size in modules, and the lattice found in the drawing. Modules that
+    /// A drawn code, its size in squares, and the lattice found in the drawing. Squares that
     /// happen to look like anchors often extend the lattice or hide anchors, so messages are
     /// tried until none do.
     fn drawn() -> (RgbImage, usize, Lattice) {
-        let config = QoolrConfig::new().with_side_modules(76);
+        let config = QoolrConfig::new().with_side(76);
         let draw = |byte| {
-            let symbol = encode_bytes(&[byte; 90], &config).expect("the message fits");
-            let drawing = symbol.drawing().with_module_pixels(4);
-            let image = drawing.with_margin_modules(2).to_image().expect("drawable");
+            let code = encode_bytes(&[byte; 90], &config).expect("the message fits");
+            let drawing = code.drawing().with_square_pixels(4);
+            let image = drawing.with_margin(2).to_image().expect("drawable");
             let gray = luma(&image);
             let lattice = SCALES
                 .iter()
@@ -1771,7 +1771,7 @@ mod tests {
                 .max_by_key(|lattice| lattice.anchors.len())?;
             let (left, top, right, bottom) = lattice.bounds();
             ((right - left, bottom - top) == (4, 4) && lattice.anchors.len() == 25)
-                .then(|| (image, symbol.side_modules(), lattice))
+                .then(|| (image, code.side(), lattice))
         };
         (0..=u8::MAX)
             .find_map(draw)
@@ -1790,7 +1790,7 @@ mod tests {
     }
 
     #[test]
-    fn walks_reach_the_same_modules_as_the_orientation() {
+    fn walks_reach_the_same_squares_as_the_orientation() {
         let image = RgbImage::new(1, 1);
         let sheet = Sheet {
             columns: 4,
@@ -1820,16 +1820,16 @@ mod tests {
                 largest: *pitch.tiles().end(),
             };
             let walk = surroundings.walk(orientation);
-            let (pilots, tile) = (pilots(pitch), pitch.modules() as f32);
-            let module = |block: usize| pilots[block].module(pitch.pilot_block(), (0, block));
-            for (row, column) in (0..3).filter_map(module) {
-                let node = |module: usize| (module as f32 - center) / tile;
+            let (pilots, tile) = (pilots(pitch), pitch.squares() as f32);
+            let square = |block: usize| pilots[block].square(pitch.pilot_block(), (0, block));
+            for (row, column) in (0..3).filter_map(square) {
+                let node = |square: usize| (square as f32 - center) / tile;
                 let place = orientation.invert(Point::new(node(column), node(row)));
-                let module = |node: f32, first: i32| {
+                let square = |node: f32, first: i32| {
                     ((node - first as f32) * tile + center).round() as usize
                 };
-                let expected = module(place.y, surroundings.first.1) * 400
-                    + module(place.x, surroundings.first.0);
+                let expected = square(place.y, surroundings.first.1) * 400
+                    + square(place.x, surroundings.first.0);
                 assert_eq!(step(walk, (row, column)), expected, "{orientation:?}");
             }
         }
@@ -1847,9 +1847,9 @@ mod tests {
             assert_eq!(packed.label(), usize::from(pilot.label(MAX_BITS)));
             let block = pitch.pilot_block();
             let spots = spot_steps(block, (0, 1, 1000));
-            match packed.module(block, (row, column)) {
-                Some(module) => {
-                    assert_eq!(module, (pilot.row, pilot.column));
+            match packed.square(block, (row, column)) {
+                Some(square) => {
+                    assert_eq!(square, (pilot.row, pilot.column));
                     let first = (1000 * row + column) * block;
                     let step = first as isize + spots[packed.spot()];
                     assert_eq!(step as usize, 1000 * pilot.row + pilot.column);
@@ -1863,12 +1863,12 @@ mod tests {
     }
 
     #[test]
-    fn small_photos_show_no_large_symbols() {
+    fn small_photos_show_no_large_codes() {
         let (image, _, lattice) = drawn();
         let size = (image.width() as f32, image.height() as f32);
-        assert!((16..=32).contains(&largest_symbol(&lattice, size)));
-        assert!(largest_symbol(&lattice, (0.4 * size.0, 0.4 * size.1)) < 16);
-        assert!(largest_symbol(&lattice, (1e4, 1e4)) > MAX_TILES);
+        assert!((16..=32).contains(&largest_code(&lattice, size)));
+        assert!(largest_code(&lattice, (0.4 * size.0, 0.4 * size.1)) < 16);
+        assert!(largest_code(&lattice, (1e4, 1e4)) > MAX_TILES);
     }
 
     #[test]
@@ -1876,7 +1876,7 @@ mod tests {
         let groups = clips(Pitch::REGULAR, -3..=30, (0, 2));
         let covered = groups.iter().flat_map(|(origins, _)| origins.clone());
         assert!(covered.eq(-3..=30));
-        // Partly before the symbol, inside of it, and partly beyond its end.
+        // Partly before the code, inside of it, and partly beyond its end.
         assert_eq!(groups[2], (-1..=-1, 3..7));
         assert_eq!(groups[3].1, 0..7);
         assert!(groups[3].0.contains(&20));
@@ -1993,7 +1993,7 @@ mod tests {
     }
 
     #[test]
-    fn intact_anchors_outweigh_random_modules() {
+    fn intact_anchors_outweigh_random_squares() {
         let [positive, negative] = anchor_nats(0.95);
         assert!(positive > 5.0 && negative < 0.0);
         assert_eq!(anchor_nats(-0.95), [negative, positive]);
@@ -2013,7 +2013,7 @@ mod tests {
                 .expect("the lattice is in sight");
 
         let reading = readings_on(&anchorage, &image, 1.0)[0];
-        // Modules this large show no clear grid, so only the anchors are followed.
+        // Squares this large show no clear grid, so only the anchors are followed.
         anchorage.polish(&reading, (&image, &Windows::new(&image)), false);
         let placement = Placement::on(&anchorage, &reading, 1.0);
 

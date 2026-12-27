@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import warnings
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,7 +16,7 @@ import qoolr
 
 
 @pytest.fixture(scope="module")
-def symbol() -> qoolr.Symbol:
+def code() -> qoolr.Code:
     return qoolr.encode("hello")
 
 
@@ -27,16 +28,16 @@ def sun() -> Image.Image:
     return Image.fromarray(pixels.astype(np.uint8))
 
 
-@pytest.mark.parametrize("payload", ["héllo 🎨", b"\x00\xff\x80", bytearray(b"abc"), b""])
-def test_payloads_come_back(payload: str | bytes | bytearray) -> None:
-    decoded = qoolr.decode(qoolr.encode(payload).to_png())
-    expected = payload.encode() if isinstance(payload, str) else bytes(payload)
+@pytest.mark.parametrize("message", ["héllo 🎨", b"\x00\xff\x80", bytearray(b"abc"), b""])
+def test_payloads_come_back(message: str | bytes | bytearray) -> None:
+    decoded = qoolr.decode(qoolr.encode(message).to_png())
+    expected = message.encode() if isinstance(message, str) else bytes(message)
     assert decoded.message == expected
 
 
 def test_files_keep_their_name_and_type() -> None:
-    symbol = qoolr.encode(b"%PDF", file_name="größe.pdf", media_type="application/pdf")
-    decoded = qoolr.decode(symbol.to_png())
+    code = qoolr.encode(b"%PDF", file_name="größe.pdf", media_type="application/pdf")
+    decoded = qoolr.decode(code.to_png())
     assert decoded.message == b"%PDF"
     assert (decoded.file_name, decoded.media_type) == ("größe.pdf", "application/pdf")
     plain = qoolr.decode(qoolr.encode("a").to_png())
@@ -69,7 +70,7 @@ def run_command(directory: Path, *arguments: str) -> subprocess.CompletedProcess
 
 def test_command_line(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("from a file")
-    encoded = run_command(tmp_path, "encode", "notes.txt", "-o", "code.png", "--mask", "heart")
+    encoded = run_command(tmp_path, "encode", "notes.txt", "-o", "code.png", "--shape", "heart")
     assert encoded.returncode == 0, encoded.stderr
     assert qoolr.decode(tmp_path / "code.png").file_name == "notes.txt"
     assert run_command(tmp_path, "decode", "code.png").stdout == b"from a file"
@@ -106,26 +107,24 @@ def test_images_in_memory(convert: Callable[[Image.Image], Image.Image]) -> None
 
 
 @pytest.mark.parametrize("extension", ["png", "webp", "PNG"])
-def test_files(tmp_path: Path, symbol: qoolr.Symbol, extension: str) -> None:
-    path = tmp_path / f"symbol.{extension}"
-    symbol.save(path)
+def test_files(tmp_path: Path, code: qoolr.Code, extension: str) -> None:
+    path = tmp_path / f"code.{extension}"
+    code.save(path)
     assert qoolr.decode(path).text == "hello"
     assert qoolr.decode(str(path)).text == "hello"
     assert qoolr.decode(path.read_bytes()).text == "hello"
 
 
-def test_svg_and_terminal(tmp_path: Path, symbol: qoolr.Symbol) -> None:
-    symbol.save(tmp_path / "symbol.svg")
-    assert (tmp_path / "symbol.svg").read_text() == symbol.to_svg()
-    assert symbol.to_svg().startswith("<svg")
-    assert "\x1b[" in symbol.to_terminal()
+def test_svg_and_terminal(tmp_path: Path, code: qoolr.Code) -> None:
+    code.save(tmp_path / "code.svg")
+    assert (tmp_path / "code.svg").read_text() == code.to_svg()
+    assert code.to_svg().startswith("<svg")
+    assert "\x1b[" in code.to_terminal()
 
 
-def test_unsuitable_files_are_refused(tmp_path: Path, symbol: qoolr.Symbol) -> None:
+def test_unsuitable_files_are_refused(tmp_path: Path, code: qoolr.Code) -> None:
     with pytest.raises(ValueError, match="use .png, .webp or .svg"):
-        symbol.save(tmp_path / "symbol.jpg")
-    with pytest.raises(ValueError, match="transparent"):
-        symbol.save(tmp_path / "symbol.svg", transparent=True)
+        code.save(tmp_path / "code.jpg")
     with pytest.raises(FileNotFoundError, match="missing.png"):
         qoolr.decode(tmp_path / "missing.png")
     with pytest.raises(ValueError):
@@ -144,27 +143,27 @@ def test_tiny_pictures_show_nothing(shape: tuple[int, ...]) -> None:
         qoolr.decode(np.zeros(shape, np.uint8))
 
 
-def test_configuration(symbol: qoolr.Symbol) -> None:
-    config = qoolr.QoolrConfig(side_modules=112, redundancy="extreme", palette="viridis4")
+def test_configuration(code: qoolr.Code) -> None:
+    config = qoolr.QoolrConfig(side=112, error_correction="extreme", palette="viridis4")
     assert config == qoolr.QoolrConfig(
-        side_modules=112, redundancy="extreme", palette=qoolr.Palette("viridis4")
+        side=112, error_correction="extreme", palette=qoolr.Palette("viridis4")
     )
     assert config != qoolr.QoolrConfig()
     configured = qoolr.encode("hello", config)
-    assert configured.side_modules == 112
+    assert configured.side == 112
     assert configured.palette.bits == 2
-    assert symbol.side_modules == 22
+    assert code.side == 22
 
 
 def test_wrong_settings_are_named() -> None:
     with pytest.raises(ValueError, match="low, medium, high, extreme"):
-        qoolr.QoolrConfig(redundancy="max")  # type: ignore[arg-type]
+        qoolr.QoolrConfig(error_correction="max")  # type: ignore[arg-type]
     with pytest.raises(qoolr.QoolrError, match="palette"):
         qoolr.QoolrConfig(palette="no such palette")
     with pytest.raises(ValueError, match="#14183c"):
-        qoolr.Style(margin_color="reddish")
+        qoolr.Style(background="reddish")
     with pytest.raises(ValueError, match="exclude"):
-        qoolr.Style(module_pixels=3, max_pixels=300)
+        qoolr.Style(square_pixels=3, max_pixels=300)
 
 
 def test_palettes(sun: Image.Image) -> None:
@@ -180,72 +179,74 @@ def test_palettes(sun: Image.Image) -> None:
 
 def test_capacity() -> None:
     assert qoolr.capacity_bytes(112) == 2137
-    assert qoolr.capacity_bytes(112, redundancy="low") == 3832
+    assert qoolr.capacity_bytes(112, error_correction="low") == 3832
     assert qoolr.capacity_bytes(23) == 0
     assert qoolr.side_for_footprint(270) == 112
     assert qoolr.side_for_footprint(10) is None
-    with pytest.raises(qoolr.PayloadTooLargeError):
-        qoolr.encode(np.random.default_rng(7).bytes(6000), qoolr.QoolrConfig(side_modules=58))
+    with pytest.raises(qoolr.MessageTooLongError):
+        qoolr.encode(np.random.default_rng(7).bytes(6000), qoolr.QoolrConfig(side=58))
 
 
-@pytest.mark.parametrize("shape", ["square", "fluid", "dots", "tiles", "diamonds"])
-def test_styles(sun: Image.Image, shape: str) -> None:
-    symbol = qoolr.encode("hello", qoolr.QoolrConfig(side_modules=112))
+@pytest.mark.parametrize("square_style", ["solid", "fluid", "dots", "rounded", "diamonds"])
+def test_styles(sun: Image.Image, square_style: str) -> None:
+    code = qoolr.encode("hello", qoolr.QoolrConfig(side=112))
     style = qoolr.Style(
-        shape=shape,  # type: ignore[arg-type]
+        square_style=square_style,  # type: ignore[arg-type]
         max_pixels=700,
-        margin_modules=2,
-        margin_color=(250, 250, 250),
+        margin=2,
+        background=(250, 250, 250),
         logo=qoolr.Logo(sun, position="bottom-right", share=0.03),
-        backdrop=qoolr.Backdrop(sun, opacity=0.1),
+        watermark=qoolr.Watermark(sun, opacity=0.1),
     )
-    image = symbol.to_pil(style)
+    image = code.to_pil(style)
     assert 580 <= image.width <= 700
     assert image.getpixel((0, 0)) != (0, 0, 0)
     assert qoolr.decode(image).text == "hello"
 
 
-def test_transparent_backgrounds() -> None:
-    image = qoolr.encode("hello", qoolr.QoolrConfig(mask="heart")).to_pil(transparent=True)
+def test_transparent_backgrounds(code: qoolr.Code) -> None:
+    assert len(code.to_svg(transparent=True)) <= len(code.to_svg())
+    assert code.to_svg(transparent=True) != code.to_svg()
+    image = qoolr.encode("hello", qoolr.QoolrConfig(shape="heart")).to_pil(transparent=True)
     assert image.mode == "RGBA"
     assert image.getpixel((0, 0))[3] == 0  # type: ignore[index]
     assert qoolr.decode(image).text == "hello"
 
 
 def test_pictures(sun: Image.Image) -> None:
-    symbol = qoolr.encode("hello", picture=qoolr.Picture(sun, strength=0.4))
-    assert qoolr.decode(symbol.to_pil()).text == "hello"
+    code = qoolr.encode("hello", picture=qoolr.Picture(sun, strength=0.4))
+    assert qoolr.decode(code.to_pil()).text == "hello"
 
 
 def test_icon_masks() -> None:
-    config = qoolr.QoolrConfig(mask=qoolr.Mask("cat", rotate=20))
-    assert config != qoolr.QoolrConfig(mask="cat")
+    config = qoolr.QoolrConfig(shape=qoolr.Shape("cat", rotate=20))
+    assert config != qoolr.QoolrConfig(shape="cat")
     assert qoolr.decode(qoolr.encode("meow", config).to_pil()).text == "meow"
-    assert qoolr.Mask("star", style="regular") != qoolr.Mask("star", style="solid")
-    assert qoolr.Mask("fa-heart") == qoolr.Mask("heart")
-    names = qoolr.Mask.icon_names()
+    assert qoolr.Shape("star", style="regular") != qoolr.Shape("star", style="solid")
+    assert qoolr.Shape("fa-heart") == qoolr.Shape("heart")
+    names = qoolr.Shape.icon_names()
     assert names == sorted(names)
     assert "heart" in names
     with pytest.raises(ValueError, match="no such icon"):
-        qoolr.QoolrConfig(mask="no such icon")
+        qoolr.QoolrConfig(shape="no such icon")
 
 
 def test_unreadable_masks_are_not_saved(tmp_path: Path) -> None:
-    symbol = qoolr.encode("thin", qoolr.QoolrConfig(mask="opencart"))
-    small = qoolr.Style(module_pixels=1)
-    with pytest.raises(qoolr.QoolrError, match="more pixels per module"):
-        symbol.save(tmp_path / "thin.png", small)
+    code = qoolr.encode("thin", qoolr.QoolrConfig(shape="opencart"))
+    small = qoolr.Style(square_pixels=1)
+    with pytest.raises(qoolr.QoolrError, match="more pixels per square"):
+        code.save(tmp_path / "thin.png", small)
     assert not (tmp_path / "thin.png").exists()
     for transparent in (False, True):
         with pytest.raises(qoolr.QoolrError, match="unreadable"):
-            symbol.to_pil(small, transparent=transparent)
+            code.to_pil(small, transparent=transparent)
 
 
 def test_wide_icons_are_not_clipped_when_rotated() -> None:
     canvas = IconRenderer().render_icon(
         "opencart", 1024, 1024, 280, background_color=None, rotate=60
     )
-    assert qoolr.Mask("opencart", rotate=60) == qoolr.Mask.from_picture(
+    assert qoolr.Shape("opencart", rotate=60) == qoolr.Shape.from_picture(
         canvas.crop((256, 256, 768, 768))
     )
     left, top, right, bottom = canvas.getchannel("A").getbbox() or (0, 0, 0, 0)
@@ -254,10 +255,10 @@ def test_wide_icons_are_not_clipped_when_rotated() -> None:
 
 def test_masks_from_rendered_icons() -> None:
     icon = IconRenderer().render_icon("cloud", background_color=None)
-    symbol = qoolr.encode("rain", qoolr.QoolrConfig(mask=qoolr.Mask.from_picture(icon)))
-    assert qoolr.decode(symbol.to_pil()).text == "rain"
+    code = qoolr.encode("rain", qoolr.QoolrConfig(shape=qoolr.Shape.from_picture(icon)))
+    assert qoolr.decode(code.to_pil()).text == "rain"
     with pytest.raises(qoolr.QoolrError, match="empty"):
-        qoolr.Mask.from_picture(Image.new("RGBA", (50, 50)))
+        qoolr.Shape.from_picture(Image.new("RGBA", (50, 50)))
 
 
 def test_message_limit() -> None:
@@ -266,7 +267,7 @@ def test_message_limit() -> None:
     with pytest.raises(qoolr.QoolrError, match="limit of 4999"):
         qoolr.decode(image, max_message_bytes=4999)
     found = qoolr.decode_all(image, max_message_bytes=4999)
-    assert not found.symbols
+    assert not found.codes
     assert isinstance(found.unreadable[0].error, qoolr.QoolrError)
 
 
@@ -275,18 +276,83 @@ def test_several_symbols_in_one_photo() -> None:
     for index, text in enumerate(["left", "right"]):
         photo.paste(qoolr.encode(text).to_pil(qoolr.Style(max_pixels=350)), (40 + 450 * index, 40))
     found = qoolr.decode_all(photo)
-    assert [symbol.text for symbol in found.symbols] == ["left", "right"]
-    assert found.symbols[0].corners[0] == pytest.approx((54, 54), abs=4)
-    assert len(qoolr.decode_all(photo, max_symbols=1).symbols) == 1
+    assert [code.text for code in found.codes] == ["left", "right"]
+    assert found.codes[0].corners[0] == pytest.approx((54, 54), abs=4)
+    assert len(qoolr.decode_all(photo, max_codes=1).codes) == 1
 
 
-def test_bursts(symbol: qoolr.Symbol) -> None:
+def test_bursts(code: qoolr.Code) -> None:
     blank = Image.new("RGB", (100, 100))
-    found = qoolr.decode_burst([blank, symbol.to_pil()])
-    assert [(symbol.text, symbol.photo) for symbol in found.symbols] == [("hello", 1)]
+    found = qoolr.decode_burst([blank, code.to_pil()])
+    assert [(code.text, code.photo) for code in found.codes] == [("hello", 1)]
 
 
-def test_threads_share_objects(symbol: qoolr.Symbol) -> None:
+def test_threads_share_objects(code: qoolr.Code) -> None:
     with ThreadPoolExecutor(4) as pool:
-        texts = pool.map(lambda _: qoolr.decode(symbol.to_pil()).text, range(16))
+        texts = pool.map(lambda _: qoolr.decode(code.to_pil()).text, range(16))
         assert list(texts) == ["hello"] * 16
+
+
+def test_changed_colors_cause_a_warning() -> None:
+    brand = ["#e4002b", "#003da5"]
+    creators: list[Callable[[], object]] = [
+        lambda: qoolr.Palette.from_colors(brand),
+        lambda: qoolr.Palette(",".join(brand)),
+        lambda: qoolr.QoolrConfig(palette=",".join(brand)),
+    ]
+    for create in creators:
+        with pytest.warns(UserWarning, match="not exactly your colors") as caught:
+            create()
+        assert caught[0].filename == __file__
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        repeated = qoolr.Palette.from_colors(["#000000", "#ffffff", "#FFFFFF"])
+        assert set(repeated.colors) == {(0, 0, 0), (255, 255, 255)}
+    with pytest.raises(qoolr.QoolrError, match="two different colors"):
+        qoolr.Palette.from_colors(["#000000", "#000000"])
+
+
+@pytest.mark.parametrize("message", [5, None, {"a": 1}, ["a"], np.zeros(3)])
+def test_other_payloads_are_refused(message: object) -> None:
+    with pytest.raises(TypeError, match="expected str, bytes or bytearray, not"):
+        qoolr.encode(message)  # type: ignore[arg-type]
+
+
+def test_arrays_of_other_types_are_named() -> None:
+    with pytest.raises(TypeError, match=r"uint8.*float64"):
+        qoolr.decode(np.zeros((9, 9)))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", [-0.1, 8.5, float("nan")])
+def test_numbers_out_of_range_are_refused(sun: Image.Image, value: float) -> None:
+    creators: dict[str, Callable[[], object]] = {
+        "outline_width": lambda: qoolr.Style(outline_width=value),
+        "opacity": lambda: qoolr.Watermark(sun, opacity=value),
+        "share": lambda: qoolr.Logo(sun, share=value),
+        "strength": lambda: qoolr.Picture(sun, strength=value),
+    }
+    for name, create in creators.items():
+        with pytest.raises(ValueError, match=f"{name} must be from 0 to"):
+            create()
+    with pytest.raises(ValueError, match="degrees"):
+        qoolr.Shape("heart", rotate=float("nan"))
+    with pytest.raises(ValueError, match="at least 1"):
+        qoolr.Style(square_pixels=0)
+
+
+def test_settings_show_what_they_are(sun: Image.Image) -> None:
+    logo = qoolr.Logo(sun, share=0.03)
+    style = qoolr.Style(square_style="dots", background="#FFFFFF", logo=logo)
+    assert repr(style) == f"Style(square_style='dots', background='#ffffff', logo={logo!r})"
+    assert repr(logo) == "<Logo of 200x200 pixels, position='center', share=0.03>"
+    assert "opacity=0.25" in repr(qoolr.Watermark(sun))
+    assert "strength=0.5" in repr(qoolr.Picture(sun))
+    assert style == qoolr.Style(square_style="dots", background=(255, 255, 255), logo=logo)
+    assert style != qoolr.Style(square_style="dots", logo=logo)
+    palette = qoolr.Palette("#14183c,#c8285a,#ff8c5a,#fff0dc")
+    config = qoolr.QoolrConfig(side=112, error_correction="low", palette=palette, compression=False)
+    assert eval(repr(config), {"QoolrConfig": qoolr.QoolrConfig, "Palette": qoolr.Palette}) == (
+        config
+    )
+    assert "<Shape that covers" in repr(qoolr.QoolrConfig(shape="heart"))
+    assert qoolr.__version__

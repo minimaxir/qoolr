@@ -1,4 +1,4 @@
-/** Seconds that one tile takes to turn, and that the last tile starts after the first. */
+/** Seconds that one square takes to turn, and that the last starts after the first. */
 const TURN = 0.28;
 const SPREAD = 0.3;
 /** Where the light rests while no pointer is over the code. */
@@ -12,11 +12,11 @@ void main() {
   gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-// Every tile is set at a slightly different angle, so that it catches the light on its own.
+// Every square is set at a slightly different angle, so that it catches the light on its own.
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D before, after;
-uniform vec4 grout;
+uniform vec4 background;
 uniform vec2 light;
 uniform float cells, time, glow;
 in vec2 at;
@@ -42,9 +42,9 @@ void main() {
   vec2 from = middle + vec2(inside.x / width, inside.y) / cells;
   vec2 dx = dFdx(at), dy = dFdy(at);
   color = turn < 0.5 ? textureGrad(before, from, dx, dy) : textureGrad(after, from, dx, dy);
-  if (abs(inside.x) > 0.5 * width) color = grout;
+  if (abs(inside.x) > 0.5 * width) color = background;
 
-  float glazed = smoothstep(0.02, 0.12, distance(color, grout)) * color.a;
+  float glazed = smoothstep(0.02, 0.12, distance(color, background)) * color.a;
   vec3 normal = normalize(vec3(0.22 * tilt + 0.16 * inside, 1.0));
   vec3 ray = normalize(vec3(light - at, 0.45));
   float shade = dot(normal.xy, ray.xy);
@@ -53,7 +53,7 @@ void main() {
   color.rgb += glazed * glow * 0.3 * shine;
 }`;
 
-/** Shows a code as glazed tiles. Tiles that change turn over, and a pointer moves the light. */
+/** Shows a code as glazed squares. Squares that change turn over, and a pointer moves the light. */
 export class Glaze {
   #canvas;
   #gl;
@@ -101,7 +101,7 @@ export class Glaze {
    * @param {object} image
    * @param {Uint8ClampedArray} image.rgba
    * @param {number} image.pixels Pixels per side.
-   * @param {number} image.cells Tiles per side, with the margin.
+   * @param {number} image.cells Squares per side, with the margin.
    */
   show(image) {
     const { rgba, pixels, cells } = image;
@@ -118,7 +118,7 @@ export class Glaze {
     const alpha = rgba[3] / 255;
     const [red, green, blue] = rgba.subarray(0, 3);
     gl.uniform4f(
-      this.#uniforms.grout,
+      this.#uniforms.background,
       (red / 255) * alpha,
       (green / 255) * alpha,
       (blue / 255) * alpha,
@@ -150,7 +150,7 @@ export class Glaze {
     gl.linkProgram(program);
     gl.useProgram(program);
     this.#uniforms = Object.fromEntries(
-      ["before", "after", "grout", "light", "cells", "time", "glow"].map((name) => [
+      ["before", "after", "background", "light", "cells", "time", "glow"].map((name) => [
         name,
         gl.getUniformLocation(program, name),
       ]),

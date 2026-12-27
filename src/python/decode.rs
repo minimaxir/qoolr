@@ -1,4 +1,4 @@
-//! Reading symbols.
+//! Reading codes.
 
 use image::DynamicImage;
 use pyo3::PyClass;
@@ -8,10 +8,10 @@ use super::convert::ImageSource;
 use crate::{Corners, DecodeOptions};
 
 /// Limits for reading images; those that are missing keep their defaults.
-fn options(max_symbols: Option<usize>, max_message_bytes: Option<usize>) -> DecodeOptions {
+fn options(max_codes: Option<usize>, max_message_bytes: Option<usize>) -> DecodeOptions {
     let mut options = DecodeOptions::new();
-    if let Some(count) = max_symbols {
-        options = options.with_max_symbols(count);
+    if let Some(count) = max_codes {
+        options = options.with_max_codes(count);
     }
     if let Some(bytes) = max_message_bytes {
         options = options.with_max_message_bytes(bytes);
@@ -34,19 +34,19 @@ fn open_all(images: Vec<ImageSource>) -> PyResult<Vec<DynamicImage>> {
     images.into_iter().map(ImageSource::open).collect()
 }
 
-/// A symbol recovered from a photo.
+/// A code recovered from a photo.
 #[pyclass(frozen, eq, module = "qoolr")]
 #[derive(PartialEq)]
-pub(super) struct DecodedSymbol(crate::DecodedSymbol);
+pub(super) struct DecodedCode(crate::DecodedCode);
 
-impl From<crate::DecodedSymbol> for DecodedSymbol {
-    fn from(symbol: crate::DecodedSymbol) -> Self {
-        Self(symbol)
+impl From<crate::DecodedCode> for DecodedCode {
+    fn from(code: crate::DecodedCode) -> Self {
+        Self(code)
     }
 }
 
 #[pymethods]
-impl DecodedSymbol {
+impl DecodedCode {
     /// The message.
     #[getter]
     fn message(&self) -> &[u8] {
@@ -72,31 +72,31 @@ impl DecodedSymbol {
         self.0.media_type()
     }
 
-    /// Zero-based number of the photo in which the symbol was found.
+    /// Zero-based number of the photo in which the code was found.
     #[getter]
     fn photo(&self) -> usize {
         self.0.photo()
     }
 
-    /// Modules per side of the symbol, without margin.
+    /// Squares per side of the code, without margin.
     #[getter]
-    fn side_modules(&self) -> usize {
-        self.0.side_modules()
+    fn side(&self) -> usize {
+        self.0.side()
     }
 
-    /// Bits stored in each module.
+    /// Bits stored in each square.
     #[getter]
-    fn bits_per_module(&self) -> usize {
-        self.0.bits_per_module()
+    fn bits_per_square(&self) -> usize {
+        self.0.bits_per_square()
     }
 
-    /// Corners in photo pixels as (x, y), clockwise from the symbol's own top left.
+    /// Corners in photo pixels as (x, y), clockwise from the code's own top left.
     #[getter]
     fn corners(&self) -> Corners {
         self.0.corners()
     }
 
-    /// True if the symbol was seen as its mirror image.
+    /// True if the code was seen as its mirror image.
     #[getter]
     fn is_mirrored(&self) -> bool {
         self.0.is_mirrored()
@@ -122,26 +122,26 @@ impl DecodedSymbol {
 
     fn __repr__(&self) -> String {
         format!(
-            "<DecodedSymbol with {} bytes, side_modules={}, misread_share={:.3}>",
+            "<DecodedCode with {} bytes, side={}, misread_share={:.3}>",
             self.message().len(),
-            self.side_modules(),
+            self.side(),
             self.misread_share()
         )
     }
 }
 
-/// A place where a symbol was located but could not be read.
+/// A place where a code was located but could not be read.
 #[pyclass(frozen, module = "qoolr")]
-pub(super) struct UnreadableSymbol(crate::UnreadableSymbol);
+pub(super) struct UnreadableCode(crate::UnreadableCode);
 
-impl From<crate::UnreadableSymbol> for UnreadableSymbol {
-    fn from(symbol: crate::UnreadableSymbol) -> Self {
-        Self(symbol)
+impl From<crate::UnreadableCode> for UnreadableCode {
+    fn from(code: crate::UnreadableCode) -> Self {
+        Self(code)
     }
 }
 
 #[pymethods]
-impl UnreadableSymbol {
+impl UnreadableCode {
     /// Zero-based number of the photo.
     #[getter]
     fn photo(&self) -> usize {
@@ -164,24 +164,24 @@ impl UnreadableSymbol {
     }
 
     fn __repr__(&self) -> String {
-        format!("<UnreadableSymbol: {}>", self.0.error())
+        format!("<UnreadableCode: {}>", self.0.error())
     }
 }
 
 /// Everything found in one or more photos.
 #[pyclass(frozen, get_all, module = "qoolr")]
 pub(super) struct DecodedImage {
-    /// All symbols that were read, in reading order.
-    symbols: Vec<Py<DecodedSymbol>>,
-    /// Places where a symbol was located but could not be read.
-    unreadable: Vec<Py<UnreadableSymbol>>,
+    /// All codes that were read, in reading order.
+    codes: Vec<Py<DecodedCode>>,
+    /// Places where a code was located but could not be read.
+    unreadable: Vec<Py<UnreadableCode>>,
 }
 
 impl DecodedImage {
     fn new(py: Python<'_>, found: crate::DecodedImage) -> PyResult<Self> {
         Ok(Self {
             unreadable: wrap(py, found.unreadable().iter().cloned())?,
-            symbols: wrap(py, found.into_symbols())?,
+            codes: wrap(py, found.into_codes())?,
         })
     }
 }
@@ -190,14 +190,14 @@ impl DecodedImage {
 impl DecodedImage {
     fn __repr__(&self) -> String {
         format!(
-            "<DecodedImage with {} symbols, {} unreadable>",
-            self.symbols.len(),
+            "<DecodedImage with {} codes, {} unreadable>",
+            self.codes.len(),
             self.unreadable.len()
         )
     }
 }
 
-/// Reads one symbol. The first one found counts if there are several.
+/// Reads one code. The first one found counts if there are several.
 ///
 /// Args:
 ///     image: A path, the bytes of an image file, an array of 8-bit pixels with shape (height,
@@ -207,8 +207,8 @@ impl DecodedImage {
 ///         this to the longest message you expect if photos come from strangers.
 ///
 /// Raises:
-///     NotFoundError: The image shows no symbol.
-///     UnreadableError: The symbol is too damaged.
+///     NotFoundError: The image shows no code.
+///     UnreadableError: The code is too damaged.
 ///     QoolrError: The message is too long or its content invalid.
 ///     OSError: The file cannot be read.
 ///     ValueError: The file is not an image.
@@ -218,57 +218,57 @@ pub(super) fn decode(
     py: Python<'_>,
     image: ImageSource,
     max_message_bytes: Option<usize>,
-) -> PyResult<DecodedSymbol> {
+) -> PyResult<DecodedCode> {
     py.detach(|| {
         let options = options(None, max_message_bytes);
-        let symbol = crate::decode::decode_first(&image.open()?, options)?;
-        Ok(symbol.into())
+        let code = crate::decode::decode_first(&image.open()?, options)?;
+        Ok(code.into())
     })
 }
 
-/// Reads every symbol in a photo.
+/// Reads every code in a photo.
 ///
 /// Args:
 ///     image: As for `decode`.
-///     max_symbols: Stop once this many symbols were read, by default 256.
+///     max_codes: Stop once this many codes were read, by default 256.
 ///     max_message_bytes: As for `decode`.
 ///
 /// Raises:
 ///     OSError: The file cannot be read.
 ///     ValueError: The file is not an image.
 #[pyfunction]
-#[pyo3(signature = (image, *, max_symbols = None, max_message_bytes = None))]
+#[pyo3(signature = (image, *, max_codes = None, max_message_bytes = None))]
 pub(super) fn decode_all(
     py: Python<'_>,
     image: ImageSource,
-    max_symbols: Option<usize>,
+    max_codes: Option<usize>,
     max_message_bytes: Option<usize>,
 ) -> PyResult<DecodedImage> {
-    let options = options(max_symbols, max_message_bytes);
+    let options = options(max_codes, max_message_bytes);
     let found = py.detach(|| PyResult::Ok(crate::decode_all(&image.open()?, &options)))?;
     DecodedImage::new(py, found)
 }
 
-/// Reads every symbol in several photos of the same scene, also those that no single photo shows
+/// Reads every code in several photos of the same scene, also those that no single photo shows
 /// well enough.
 ///
 /// Args:
 ///     images: The photos, each as for `decode`.
-///     max_symbols: As for `decode_all`.
+///     max_codes: As for `decode_all`.
 ///     max_message_bytes: As for `decode`.
 ///
 /// Raises:
 ///     OSError: A file cannot be read.
 ///     ValueError: A file is not an image.
 #[pyfunction]
-#[pyo3(signature = (images, *, max_symbols = None, max_message_bytes = None))]
+#[pyo3(signature = (images, *, max_codes = None, max_message_bytes = None))]
 pub(super) fn decode_burst(
     py: Python<'_>,
     images: Vec<ImageSource>,
-    max_symbols: Option<usize>,
+    max_codes: Option<usize>,
     max_message_bytes: Option<usize>,
 ) -> PyResult<DecodedImage> {
-    let options = options(max_symbols, max_message_bytes);
+    let options = options(max_codes, max_message_bytes);
     let found = py.detach(|| PyResult::Ok(crate::decode_burst(&open_all(images)?, &options)))?;
     DecodedImage::new(py, found)
 }

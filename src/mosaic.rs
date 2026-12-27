@@ -1,10 +1,10 @@
-//! Symbols whose modules form a picture.
+//! Codes whose squares form a picture.
 //!
-//! A message rarely fills its symbol. The room that is left holds filler of any value, and
+//! A message rarely fills its code. The room that is left holds filler of any value, and
 //! the code is linear, so the filler can be chosen such that about as many code bits as there
 //! are filler bits get a wanted value, wherever they are. The encoder spends them where they
-//! make a module resemble the picture most and lets error diffusion make up for the rest.
-//! Then every module is drawn in a color that lies slightly nearer to the picture than the
+//! make a square resemble the picture most and lets error diffusion make up for the rest.
+//! Then every square is drawn in a color that lies slightly nearer to the picture than the
 //! palette does.
 
 use std::fmt;
@@ -14,35 +14,35 @@ use image::{Pixel, RgbaImage};
 
 use crate::config::QoolrConfig;
 use crate::constellation::Srgb;
-use crate::encode::{Symbol, encode_info, pack};
+use crate::encode::{Code, encode_info, pack};
 use crate::error::QoolrResult;
 use crate::frame::{FILLED_EXTRA_BYTES, filled_bits, pack_bits};
 use crate::hash::mix;
 use crate::layout::Format;
 use crate::ldpc::MIN_PLAIN_COLUMNS;
 use crate::linear::{Color, dot};
+use crate::message::Message;
 use crate::mixer::{LUMA, Mixer, Mixture, combine, from_mixture, to_mixture};
-use crate::payload::Payload;
 use crate::steer::{Wish, steer};
 use crate::tables::FormatTables;
 
 /// Tiles per side below which pictures are hard to recognize.
 const MIN_SIDE: usize = 130;
-/// Largest share of the way from its palette color to the picture that a module may move, for
+/// Largest share of the way from its palette color to the picture that a square may move, for
 /// a palette whose colors are as far apart as black and one primary color.
 const MAX_PULL: f32 = 0.4;
 const DEFAULT_STRENGTH: f32 = 0.5;
-/// Share of the darkest and lightest modules that contrast enhancement may clip.
+/// Share of the darkest and lightest squares that contrast enhancement may clip.
 const CLIPPED: f32 = 0.01;
 /// Smallest range of brightness that is stretched to the full one.
 const MIN_RANGE: f32 = 0.1;
 /// Largest factor by which contrast enhancement makes colors more vivid.
 const MAX_VIVIDNESS: f32 = 1.5;
-/// Share of the error of a module that its neighbors make up for.
+/// Share of the error of a square that its neighbors make up for.
 const DIFFUSED: f32 = 0.95;
 /// Largest error that is passed on.
 const MAX_ERROR: f32 = 0.6;
-/// Largest advantage that chance gives a module over another, relative to its own merit.
+/// Largest advantage that chance gives a square over another, relative to its own merit.
 const MAX_CHANCE: f32 = 0.25;
 
 /// A picture for [`encode_picture`].
@@ -61,8 +61,8 @@ const MAX_CHANCE: f32 = 0.25;
 ///     let is_sun = (x as f32 - 100.0).hypot(y as f32 - 100.0) < 60.0;
 ///     Rgba(if is_sun { [255, 200, 60, 255] } else { [40, 70, 160, 255] })
 /// });
-/// let symbol = encode_picture("good morning", &QoolrConfig::new(), &Picture::new(&sun))?;
-/// let decoded = decode_image(&symbol.drawing().to_image()?.into())?;
+/// let code = encode_picture("good morning", &QoolrConfig::new(), &Picture::new(&sun))?;
+/// let decoded = decode_image(&code.drawing().to_image()?.into())?;
 /// assert_eq!(decoded.message_text(), Some("good morning"));
 /// # Ok::<(), qoolr::QoolrError>(())
 /// ```
@@ -92,8 +92,8 @@ impl<'a> Picture<'a> {
         }
     }
 
-    /// Sets how far the colors of the modules may move toward the picture, from 0 (not at
-    /// all) to 1. The default is 0.5. More makes the picture smoother and the symbol harder
+    /// Sets how far the colors of the squares may move toward the picture, from 0 (not at
+    /// all) to 1. The default is 0.5. More makes the picture smoother and the code harder
     /// to read from afar.
     pub fn with_strength(mut self, strength: f32) -> Self {
         self.strength = if strength.is_nan() {
@@ -104,15 +104,15 @@ impl<'a> Picture<'a> {
         self
     }
 
-    /// Color of every module of a symbol with `side` modules per side, on the scale of the
+    /// Color of every square of a code with `side` squares per side, on the scale of the
     /// palette's `mixer`.
     fn colors(&self, mixer: &Mixer, side: usize, shown: &[bool]) -> Vec<Color> {
         let (width, height) = self.image.dimensions();
         let size = width.min(height);
         let (left, top) = ((width - size) / 2, (height - size) / 2);
         let part = imageops::crop_imm(self.image, left, top, size, size);
-        let modules = side as u32;
-        let small = imageops::resize(&*part, modules, modules, FilterType::Triangle);
+        let squares = side as u32;
+        let small = imageops::resize(&*part, squares, squares, FilterType::Triangle);
         let mut colors = small
             .pixels()
             .map(|&pixel| {
@@ -148,43 +148,43 @@ impl<'a> Picture<'a> {
     }
 }
 
-/// Encodes `payload` into a symbol whose modules form a picture.
+/// Encodes `message` into a code whose squares form a picture.
 ///
-/// Room that the message leaves shows the picture instead of becoming extra error
-/// correction, so little more than the redundancy in `config` remains. Less redundancy gives
-/// a finer picture. Sizes that are chosen automatically have at least 130 modules per side and
-/// hold about twice the message.
+/// Room that the message leaves shows the picture instead of becoming extra error correction, so
+/// little more than the error correction in `config` remains. Less error correction gives a finer
+/// picture. Sizes that are chosen automatically have at least 130 squares per side and hold about
+/// twice the message.
 ///
-/// Drawings of the symbol are checked for readability and refused with
+/// Drawings of the code are checked for readability and refused with
 /// [`QoolrError::UnreadableDrawing`](crate::QoolrError::UnreadableDrawing) if too little error
-/// correction remains. This is likely with [`Redundancy::Low`](crate::Redundancy::Low).
+/// correction remains. This is likely with [`ErrorCorrection::Low`](crate::ErrorCorrection::Low).
 ///
 /// # Arguments
 ///
-/// * `payload` - Any bytes or text. The shorter it is, the clearer the picture.
-/// * `config` - Size, colors, redundancy and shape.
-/// * `picture` - What the symbol shows.
+/// * `message` - Any bytes or text. The shorter it is, the clearer the picture.
+/// * `config` - Size, colors, error correction and shape.
+/// * `picture` - What the code shows.
 ///
 /// # Returns
 ///
-/// A symbol that is read like any other.
+/// A code that is read like any other.
 ///
 /// # Errors
 ///
 /// Fails under the same conditions as [`encode_bytes`](crate::encode_bytes).
 pub fn encode_picture<'a>(
-    payload: impl Into<Payload<'a>>,
+    message: impl Into<Message<'a>>,
     config: &QoolrConfig,
     picture: &Picture,
-) -> QoolrResult<Symbol> {
-    let package = pack(payload, config.compression);
+) -> QoolrResult<Code> {
+    let package = pack(message, config.compression);
     let stored_bytes = package.stream.len();
     let mut format = roomy_format(stored_bytes + FILLED_EXTRA_BYTES, config)?;
-    // Modules that the mask cuts off use up parity. A picture leaves too little of it if it
+    // Squares that the shape cuts off use up parity. A picture leaves too little of it if it
     // takes all visible bits that a message may take.
-    let share = config.mask.as_ref();
-    let share = share.and_then(|mask| mask.visible_share(format.size));
-    let columns = config.redundancy.max_info_columns() as f32 * share.unwrap_or(1.0).powi(2);
+    let share = config.shape.as_ref();
+    let share = share.and_then(|shape| shape.visible_share(format.size));
+    let columns = config.error_correction.max_info_columns() as f32 * share.unwrap_or(1.0).powi(2);
     let columns = MIN_PLAIN_COLUMNS.max(columns as usize);
     format.info_columns = format.info_columns.max(columns);
 
@@ -196,30 +196,30 @@ pub fn encode_picture<'a>(
     let counts = scene.distribute(free);
     let wishes = wishes(&tables, &scene.choose(&counts));
     let info = steer(code, &known, &wishes);
-    let symbol = encode_info(&pack_bits(&info), stored_bytes, format, &tables, config);
-    let tints = scene.tint(symbol.labels(), &counts, picture.strength);
-    Ok(symbol.with_tints(tints))
+    let code = encode_info(&pack_bits(&info), stored_bytes, format, &tables, config);
+    let tints = scene.tint(code.labels(), &counts, picture.strength);
+    Ok(code.with_tints(tints))
 }
 
 /// Format for `length` bytes that leaves about as much room for a picture unless `config`
 /// sets the size.
 fn roomy_format(length: usize, config: &QoolrConfig) -> QoolrResult<Format> {
-    if config.side_modules.is_some() {
+    if config.side.is_some() {
         return config.plan(length);
     }
     let roomy = config.plan(2 * length);
     let side = roomy.or_else(|_| config.plan(length))?.size.side();
-    let config = config.clone().with_side_modules(side.max(MIN_SIDE));
+    let config = config.clone().with_side(side.max(MIN_SIDE));
     config.plan(length)
 }
 
-/// Values that code bits must have so that the modules get their `choices`.
+/// Values that code bits must have so that the squares get their `choices`.
 fn wishes(tables: &FormatTables, choices: &[Option<Mixture>]) -> Vec<Wish> {
     let last = tables.bits() - 1;
     let slots = tables.slots().iter().enumerate();
     slots
         .filter_map(|(bit, slot)| {
-            let choice = choices[slot.module()]?;
+            let choice = choices[slot.square()]?;
             let mask = 1 << (last - slot.plane());
             let value = (choice.value & mask != 0) ^ slot.is_flipped();
             (choice.fixed & mask != 0).then_some(Wish {
@@ -230,15 +230,15 @@ fn wishes(tables: &FormatTables, choices: &[Option<Mixture>]) -> Vec<Wish> {
         .collect()
 }
 
-/// Everything known about a symbol before its filler is chosen.
+/// Everything known about a code before its filler is chosen.
 struct Scene {
     mixer: Mixer,
     side: usize,
-    /// Row-major colors that the modules should have.
+    /// Row-major colors that the squares should have.
     colors: Vec<Color>,
     /// Labels fixed by the format.
     reference: Vec<Option<u8>>,
-    /// Modules that the mask does not cut off.
+    /// Squares that the shape does not cut off.
     shown: Vec<bool>,
 }
 
@@ -246,10 +246,10 @@ impl Scene {
     fn new(picture: &Picture, config: &QoolrConfig, tables: &FormatTables) -> Self {
         let side = tables.side();
         let mixer = Mixer::new(config.palette);
-        let shown = config.mask.as_ref().map_or_else(
+        let shown = config.shape.as_ref().map_or_else(
             || vec![true; side * side],
-            |mask| {
-                let coverage = mask.coverage(side);
+            |shape| {
+                let coverage = shape.coverage(side);
                 coverage.iter().map(|&share| share > 0.5).collect()
             },
         );
@@ -262,37 +262,37 @@ impl Scene {
         }
     }
 
-    /// Distributes `free` bits over the data modules. Returns how many each module gets.
+    /// Distributes `free` bits over the data squares. Returns how many each square gets.
     fn distribute(&self, free: usize) -> Vec<usize> {
         let bits = self.mixer.palette.bits();
-        let modules = (0..self.colors.len())
-            .filter(|&module| self.shown[module] && self.reference[module].is_none())
+        let squares = (0..self.colors.len())
+            .filter(|&square| self.shown[square] && self.reference[square].is_none())
             .collect::<Vec<_>>();
-        let least = (free / modules.len().max(1)).min(bits);
+        let least = (free / squares.len().max(1)).min(bits);
         let mut counts = vec![least; self.colors.len()];
         if least == bits {
             return counts;
         }
-        let extra = free - least * modules.len();
+        let extra = free - least * squares.len();
         // One more goes to those that gain most from it. Chance softens the borders.
-        let merit = |&module: &usize| {
+        let merit = |&square: &usize| {
             let [before, after] =
-                [least, least + 1].map(|count| self.mixer.nearest(count, self.colors[module]).1);
-            let chance = (mix(&[0x90, module as u64]) >> 32) as f32 / u32::MAX as f32;
+                [least, least + 1].map(|count| self.mixer.nearest(count, self.colors[square]).1);
+            let chance = (mix(&[0x90, square as u64]) >> 32) as f32 / u32::MAX as f32;
             (before - after) * (1.0 + MAX_CHANCE * chance)
         };
-        let mut merits = modules
+        let mut merits = squares
             .iter()
-            .map(|module| (merit(module), module))
+            .map(|square| (merit(square), square))
             .collect::<Vec<_>>();
         merits.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        for &(_, &module) in &merits[..extra] {
-            counts[module] += 1;
+        for &(_, &square) in &merits[..extra] {
+            counts[square] += 1;
         }
         counts
     }
 
-    /// Colors as close to the wanted ones as modules can mix that have some of their bits
+    /// Colors as close to the wanted ones as squares can mix that have some of their bits
     /// fixed, given by `counts`, and may move by the share `pull`.
     fn targets(&self, counts: &[usize], pull: f32) -> Vec<Color> {
         let hulls = (0..=self.mixer.palette.bits())
@@ -304,21 +304,21 @@ impl Scene {
             .collect()
     }
 
-    /// Decides which bits of the data modules to fix, given their `counts`.
+    /// Decides which bits of the data squares to fix, given their `counts`.
     fn choose(&self, counts: &[usize]) -> Vec<Option<Mixture>> {
         let mut choices = vec![None; self.colors.len()];
-        self.diffuse(&self.targets(counts, 0.0), |module, wanted| {
-            if let Some(label) = self.reference[module] {
+        self.diffuse(&self.targets(counts, 0.0), |square, wanted| {
+            if let Some(label) = self.reference[square] {
                 return self.mixer.color(label);
             }
-            let (mixture, _) = self.mixer.nearest(counts[module], wanted);
-            choices[module] = Some(mixture);
+            let (mixture, _) = self.mixer.nearest(counts[square], wanted);
+            choices[square] = Some(mixture);
             mixture.mean
         });
         choices
     }
 
-    /// Color to draw each module in, a mix of that of its label and the picture.
+    /// Color to draw each square in, a mix of that of its label and the picture.
     fn tint(&self, labels: &[u8], counts: &[usize], strength: f32) -> Vec<Srgb> {
         let pull = strength * MAX_PULL * self.mixer.spacing().min(1.0).sqrt();
         let mut tints = labels
@@ -329,19 +329,19 @@ impl Scene {
         let targets = targets
             .map(|color| self.mixer.drawn(color))
             .collect::<Vec<_>>();
-        self.diffuse(&targets, |module, wanted| {
-            let own = tints[module];
+        self.diffuse(&targets, |square, wanted| {
+            let own = tints[square];
             let wanted = from_mixture(wanted);
-            tints[module] = std::array::from_fn(|channel| {
+            tints[square] = std::array::from_fn(|channel| {
                 let low = (1.0 - pull) * f32::from(own[channel]);
                 wanted[channel].clamp(low, low + pull * 255.0).round() as u8
             });
-            to_mixture(tints[module])
+            to_mixture(tints[square])
         });
         tints
     }
 
-    /// Visits all shown modules, row by row in alternating direction. `paint` gets the color
+    /// Visits all shown squares, row by row in alternating direction. `paint` gets the color
     /// that would make up for the errors before and returns the one that it achieves.
     fn diffuse(&self, targets: &[Color], mut paint: impl FnMut(usize, Color) -> Color) {
         let side = self.side;
@@ -350,12 +350,12 @@ impl Scene {
             for step in 0..side {
                 let is_reversed = row % 2 == 1;
                 let column = if is_reversed { side - 1 - step } else { step };
-                let module = row * side + column;
-                if !self.shown[module] {
+                let square = row * side + column;
+                if !self.shown[square] {
                     continue;
                 }
-                let wanted = combine(targets[module], 1.0, errors[module]);
-                let error = combine(wanted, -1.0, paint(module, wanted))
+                let wanted = combine(targets[square], 1.0, errors[square]);
+                let error = combine(wanted, -1.0, paint(square, wanted))
                     .map(|error| (DIFFUSED * error).clamp(-MAX_ERROR, MAX_ERROR));
                 let neighbors = [(0, 1, 7.0), (1, -1, 3.0), (1, 0, 5.0), (1, 1, 1.0)];
                 for (down, ahead, share) in neighbors {
@@ -390,13 +390,13 @@ mod tests {
     }
 
     /// Mean brightness from 0 to 255 of the left and the right half.
-    fn brightness(symbol: &Symbol) -> [f32; 2] {
-        let side = symbol.side_modules();
+    fn brightness(code: &Code) -> [f32; 2] {
+        let side = code.side();
         [0..side / 2, side / 2..side].map(|columns| {
             let count = (side * columns.len()) as f32;
-            let modules =
+            let squares =
                 (0..side).flat_map(|row| columns.clone().map(move |column| (row, column)));
-            let lumas = modules.filter_map(|(row, column)| symbol.module_color(row, column));
+            let lumas = squares.filter_map(|(row, column)| code.square_color(row, column));
             lumas
                 .map(|color| dot(&LUMA, &color.map(f32::from)))
                 .sum::<f32>()
@@ -405,16 +405,16 @@ mod tests {
     }
 
     #[test]
-    fn modules_follow_the_picture() {
+    fn squares_follow_the_picture() {
         let halves = halves();
         for palette in ["rgb8", "magma8", "viridis4", "rgb16"] {
             let config = QoolrConfig::new().with_palette(palette.parse().expect("a known name"));
             let mut contrast = 0.0;
             for strength in [0.0, 0.5, 1.0] {
                 let picture = Picture::new(&halves).with_strength(strength);
-                let symbol = encode_picture("hello", &config, &picture).expect("it fits");
-                assert_eq!(symbol.side_modules(), MIN_SIDE);
-                let [dark, light] = brightness(&symbol);
+                let code = encode_picture("hello", &config, &picture).expect("it fits");
+                assert_eq!(code.side(), MIN_SIDE);
+                let [dark, light] = brightness(&code);
                 assert!(light - dark > contrast + 1.0, "{palette} {strength}");
                 contrast = light - dark;
             }
@@ -427,39 +427,39 @@ mod tests {
         let config = QoolrConfig::new();
         let halves = halves();
         let picture = Picture::new(&halves).with_strength(f32::NAN);
-        let symbol = encode_picture("hello", &config, &picture).expect("it fits");
-        let side = symbol.side_modules();
+        let code = encode_picture("hello", &config, &picture).expect("it fits");
+        let side = code.side();
         let palette = config.palette.colors();
-        for module in 0..side * side {
-            let color = symbol.module_color(module / side, module % side);
+        for square in 0..side * side {
+            let color = code.square_color(square / side, square % side);
             assert!(color.is_some_and(|color| palette.contains(&color)));
         }
     }
 
     #[test]
     fn long_messages_leave_room() {
-        let payload = (0..4000).map(|n| mix(&[n]) as u8).collect::<Vec<_>>();
+        let message = (0..4000).map(|n| mix(&[n]) as u8).collect::<Vec<_>>();
         let halves = halves();
-        let symbol = encode_picture(&payload, &QoolrConfig::new(), &Picture::new(&halves));
-        let symbol = symbol.expect("it fits");
-        assert!(crate::capacity_bytes(symbol.side_modules(), 3, crate::Redundancy::High) >= 8000);
-        let [dark, light] = brightness(&symbol);
+        let code = encode_picture(&message, &QoolrConfig::new(), &Picture::new(&halves));
+        let code = code.expect("it fits");
+        assert!(crate::capacity_bytes(code.side(), 3, crate::ErrorCorrection::High) >= 8000);
+        let [dark, light] = brightness(&code);
         assert!(light - dark > 60.0, "{dark} {light}");
         assert!(roomy_format(56_000, &QoolrConfig::new()).is_ok());
     }
 
     #[test]
-    fn full_and_odd_symbols_are_valid() {
-        let config = QoolrConfig::new().with_side_modules(76);
-        let most = crate::capacity_bytes(76, 3, config.redundancy) - FILLED_EXTRA_BYTES;
-        let payload = (0..most as u64)
+    fn full_and_odd_codes_are_valid() {
+        let config = QoolrConfig::new().with_side(76);
+        let most = crate::capacity_bytes(76, 3, config.error_correction) - FILLED_EXTRA_BYTES;
+        let message = (0..most as u64)
             .map(|n| mix(&[n]) as u8)
             .collect::<Vec<_>>();
         for picture in [halves(), RgbaImage::new(0, 5), RgbaImage::new(1, 1)] {
-            let symbol = encode_picture(&payload, &config, &Picture::new(&picture));
-            assert_eq!(symbol.map(|symbol| symbol.side_modules()), Ok(76));
+            let code = encode_picture(&message, &config, &Picture::new(&picture));
+            assert_eq!(code.map(|code| code.side()), Ok(76));
         }
-        let more = [&payload[..], &[7]].concat();
+        let more = [&message[..], &[7]].concat();
         assert!(encode_picture(&more, &config, &Picture::new(&halves())).is_err());
     }
 }

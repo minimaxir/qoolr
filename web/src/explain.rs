@@ -20,36 +20,57 @@ pub(crate) const NOTHING_TO_TEST: &str =
 /// Message for a code that could not be made.
 pub(crate) fn encoding(error: &QoolrError) -> String {
     match error {
-        QoolrError::PayloadTooLarge { length, capacity } => format!(
-            "This is too long: it takes {length} bytes after compression, and {capacity} \
-             fit. Shorten it, or choose a larger code size, weaker damage protection or more \
-             colors."
-        ),
         QoolrError::UnsupportedSize { .. } => {
-            "No code has this many tiles on each side. Choose 22, 28, 34, 40, or 58 to 580 in steps \
+            "No code has this many squares on each side. Choose 22, 28, 34, 40, or 58 to 580 in steps \
              of 18."
                 .into()
         }
         QoolrError::InvalidPalette { reason } => {
             format!("These colors cannot be used: {reason}. Choose others.")
         }
-        QoolrError::MaskTooNarrow => {
-            "Too little of the code fits in this outline. Choose a wider outline or a larger code \
+        QoolrError::ShapeTooNarrow => {
+            "Too little of the code fits in this shape. Choose a wider shape or a larger code \
              size."
                 .into()
         }
-        QoolrError::EmptyMask => {
-            "The outline image is empty. Choose one with a dark or cut-out shape.".into()
+        QoolrError::EmptyShape => {
+            "The image for the shape is empty. Choose one with a dark or cut-out silhouette.".into()
         }
         QoolrError::LogoTooSmall { .. } => {
-            "There is no room for the logo. Choose a larger code size or stronger damage \
-             protection."
+            "There is no room for the logo. Choose a larger code size or more error \
+             correction."
                 .into()
         }
         QoolrError::ImageTooLarge { width, height } => {
             format!("The image would have {width} × {height} pixels. Make it smaller.")
         }
         other => format!("The code could not be made: {other}. Change the settings."),
+    }
+}
+
+/// Message for a text or file that does not fit.
+///
+/// # Arguments
+///
+/// * `length` - Its bytes after compression.
+/// * `capacity` - Bytes that fit.
+/// * `changes` - Settings that make room.
+pub(crate) fn too_long(length: usize, capacity: usize, changes: &[&str]) -> String {
+    let advice = match changes {
+        [] => String::new(),
+        changes => format!(", or choose {}", any_of(changes)),
+    };
+    format!(
+        "This is too long: it takes {length} bytes after compression, and {capacity} fit. Shorten \
+         it{advice}."
+    )
+}
+
+/// Lists alternatives, of which there is at least one.
+fn any_of(options: &[&str]) -> String {
+    match options {
+        [others @ .., last] if !others.is_empty() => format!("{} or {last}", others.join(", ")),
+        options => options.concat(),
     }
 }
 
@@ -62,8 +83,7 @@ pub(crate) fn encoding(error: &QoolrError) -> String {
 pub(crate) fn invalid(flaw: &str, remedies: &[&str]) -> String {
     let advice = match remedies {
         [] => "a shorter text".into(),
-        [only] => (*only).to_owned(),
-        [others @ .., last] => format!("{} or {last}", others.join(", ")),
+        remedies => any_of(remedies),
     };
     format!("This image is not a valid code: {flaw}. Try {advice}.")
 }
@@ -77,7 +97,7 @@ pub(crate) fn decoding(error: &QoolrError) -> String {
         QoolrError::UnsupportedContent { .. } => {
             "This code is from a newer version of qoolr, which is needed to read it.".into()
         }
-        QoolrError::MessageTooLarge { limit } => format!(
+        QoolrError::LimitExceeded { limit } => format!(
             "This code holds more than {} MB. Read it with the qoolr command line.",
             limit >> 20
         ),

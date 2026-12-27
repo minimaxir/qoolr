@@ -9,15 +9,30 @@ use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::{PyBackedBytes, PyBackedStr};
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyString};
 
 use super::encode;
 use super::error::image_error;
-use crate::{LogoPosition, ModuleShape, Redundancy, open_image, parse_color};
+use crate::{ErrorCorrection, LogoPosition, SquareStyle, open_image, parse_color};
+
+/// An enum whose variants have names in Python.
+pub(super) trait Named {
+    /// Name of this variant.
+    fn name(&self) -> &'static str;
+}
 
 /// Makes an enum readable from the names of its variants.
 macro_rules! named {
     ($type:ty { $first:literal => $default:ident $(, $name:literal => $variant:ident)* $(,)? }) => {
+        impl Named for $type {
+            fn name(&self) -> &'static str {
+                match self {
+                    Self::$default => $first,
+                    $(Self::$variant => $name,)*
+                }
+            }
+        }
+
         impl<'a, 'py> FromPyObject<'a, 'py> for $type {
             type Error = PyErr;
 
@@ -35,17 +50,17 @@ macro_rules! named {
     };
 }
 
-named!(Redundancy {
+named!(ErrorCorrection {
     "low" => Low,
     "medium" => Medium,
     "high" => High,
     "extreme" => Extreme,
 });
-named!(ModuleShape {
-    "square" => Square,
+named!(SquareStyle {
+    "solid" => Solid,
     "fluid" => Fluid,
     "dots" => Dots,
-    "tiles" => Tiles,
+    "rounded" => Rounded,
     "diamonds" => Diamonds,
 });
 named!(LogoPosition {
@@ -57,12 +72,23 @@ named!(LogoPosition {
 });
 
 /// Text or bytes to encode, borrowed from Python.
-#[derive(FromPyObject)]
 pub(super) enum Content {
-    #[pyo3(transparent, annotation = "str")]
     Text(PyBackedStr),
-    #[pyo3(transparent, annotation = "bytes")]
     Bytes(PyBackedBytes),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Content {
+    type Error = PyErr;
+
+    fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if value.is_instance_of::<PyString>() {
+            return Ok(Self::Text(value.extract()?));
+        }
+        value.extract().map(Self::Bytes).map_err(|_| {
+            let kind = value.get_type();
+            PyTypeError::new_err(format!("expected str, bytes or bytearray, not {kind}"))
+        })
+    }
 }
 
 impl AsRef<[u8]> for Content {
@@ -72,6 +98,16 @@ impl AsRef<[u8]> for Content {
             Self::Bytes(bytes) => bytes,
         }
     }
+}
+
+/// Makes sure that the setting `name` lies between 0 and `most`.
+pub(super) fn within(name: &str, value: f32, most: f32) -> PyResult<f32> {
+    if (0.0..=most).contains(&value) {
+        return Ok(value);
+    }
+    Err(PyValueError::new_err(format!(
+        "{name} must be from 0 to {most}, not {value}"
+    )))
 }
 
 /// Color in CSS notation or as red, green and blue.
@@ -100,22 +136,24 @@ impl<'a, 'py> FromPyObject<'a, 'py> for PaletteChoice {
     fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         match value.cast::<encode::Palette>() {
             Ok(palette) => Ok(Self(palette.get().0)),
-            Err(_) => Ok(Self(value.extract::<&str>()?.parse()?)),
+            Err(_) => {
+                encode::Palette::new(value.py(), value.extract()?).map(|palette| Self(palette.0))
+            }
         }
     }
 }
 
-/// A mask or the name of an icon.
-pub(super) struct MaskChoice(pub(super) crate::Mask);
+/// A shape or the name of an icon.
+pub(super) struct ShapeChoice(pub(super) crate::Shape);
 
-impl<'a, 'py> FromPyObject<'a, 'py> for MaskChoice {
+impl<'a, 'py> FromPyObject<'a, 'py> for ShapeChoice {
     type Error = PyErr;
 
     fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        match value.cast::<encode::Mask>() {
-            Ok(mask) => Ok(Self(mask.get().0.clone())),
-            Err(_) => encode::Mask::from_icon(value.py(), value.extract()?, 0.0, None)
-                .map(|mask| Self(mask.0)),
+        match value.cast::<encode::Shape>() {
+            Ok(shape) => Ok(Self(shape.get().0.clone())),
+            Err(_) => encode::Shape::from_icon(value.py(), value.extract()?, 0.0, None)
+                .map(|shape| Self(shape.0)),
         }
     }
 }
@@ -177,11 +215,17 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ImageSource {
         if value.hasattr("mode")? && value.hasattr("tobytes")? {
             return from_pillow(&value).map(Self::Pixels);
         }
-        Err(PyTypeError::new_err(format!(
-            "expected a path, the bytes of an image file, an array of 8-bit pixels or a Pillow \
-             image, not {}",
-            value.get_type().name()?
-        )))
+        let kind = value.get_type().name()?;
+        Err(PyTypeError::new_err(match value.getattr("dtype") {
+            Ok(dtype) => format!(
+                "expected an array of 8-bit pixels (uint8), not {dtype}; scale the values to 0 to \
+                 255 and convert them with .astype(\"uint8\")"
+            ),
+            Err(_) => format!(
+                "expected a path, the bytes of an image file, an array of 8-bit pixels or a \
+                 Pillow image, not {kind}"
+            ),
+        }))
     }
 }
 

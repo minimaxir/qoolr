@@ -8,23 +8,23 @@ use webp::{Encoder, PixelLayout, WebPConfig};
 #[cfg(feature = "webp")]
 use crate::error::QoolrError;
 use crate::error::QoolrResult;
-use crate::render::{Drawing, ModuleShape};
+use crate::render::{Drawing, SquareStyle};
 
-impl ModuleShape {
+impl SquareStyle {
     /// The filter that makes PNG files of drawings with this shape small.
     ///
-    /// Filters pay off where rows continue the ones above. Separate modules repeat as a whole
+    /// Filters pay off where rows continue the ones above. Separate squares repeat as a whole
     /// instead, which filters hide, unless they are large and mostly have straight edges.
     ///
     /// # Arguments
     ///
-    /// * `module_pixels` - Pixels per side of a module.
+    /// * `square_pixels` - Pixels per side of a square.
     #[must_use]
-    pub fn png_filter(self, module_pixels: u32) -> FilterType {
+    pub fn png_filter(self, square_pixels: u32) -> FilterType {
         match self {
             Self::Dots | Self::Diamonds => FilterType::NoFilter,
-            Self::Tiles if module_pixels < 32 => FilterType::NoFilter,
-            Self::Square | Self::Fluid | Self::Tiles => FilterType::Adaptive,
+            Self::Rounded if square_pixels < 32 => FilterType::NoFilter,
+            Self::Solid | Self::Fluid | Self::Rounded => FilterType::Adaptive,
         }
     }
 }
@@ -34,7 +34,7 @@ impl Drawing<'_> {
     ///
     /// # Arguments
     ///
-    /// * `is_transparent` - Whether to leave the background around the symbol transparent.
+    /// * `is_transparent` - Whether to leave the background around the code transparent.
     ///
     /// # Returns
     ///
@@ -46,7 +46,7 @@ impl Drawing<'_> {
     /// Fails under the same conditions as [`to_image`](Self::to_image).
     pub fn to_png(&self, is_transparent: bool) -> QoolrResult<Vec<u8>> {
         let image = self.pixels(is_transparent)?;
-        let filter = self.shape.png_filter(self.module_pixels()?);
+        let filter = self.square_style.png_filter(self.square_pixels()?);
         let mut file = Vec::new();
         image
             .write_with_encoder(PngEncoder::new_with_quality(
@@ -72,7 +72,7 @@ impl Drawing<'_> {
     ///
     /// # Arguments
     ///
-    /// * `is_transparent` - Whether to leave the background around the symbol transparent.
+    /// * `is_transparent` - Whether to leave the background around the code transparent.
     ///
     /// # Returns
     ///
@@ -120,19 +120,19 @@ mod tests {
     use super::*;
     use crate::{QoolrConfig, encode_bytes};
 
-    const SHAPES: [ModuleShape; 5] = [
-        ModuleShape::Square,
-        ModuleShape::Fluid,
-        ModuleShape::Dots,
-        ModuleShape::Tiles,
-        ModuleShape::Diamonds,
+    const SQUARE_STYLES: [SquareStyle; 5] = [
+        SquareStyle::Solid,
+        SquareStyle::Fluid,
+        SquareStyle::Dots,
+        SquareStyle::Rounded,
+        SquareStyle::Diamonds,
     ];
 
     #[test]
     fn png_files_keep_every_pixel() {
-        let symbol = encode_bytes("drawing", &QoolrConfig::new()).expect("the message fits");
-        for shape in SHAPES {
-            let drawing = symbol.drawing().with_shape(shape);
+        let code = encode_bytes("drawing", &QoolrConfig::new()).expect("the message fits");
+        for shape in SQUARE_STYLES {
+            let drawing = code.drawing().with_square_style(shape);
             for is_transparent in [false, true] {
                 let image = drawing.pixels(is_transparent).expect("the image is small");
                 let mut filtered = Vec::new();
@@ -156,9 +156,9 @@ mod tests {
     #[cfg(feature = "webp")]
     #[test]
     fn webp_files_keep_every_pixel_and_are_smaller_than_png() {
-        let symbol = encode_bytes("drawing", &QoolrConfig::new()).expect("the message fits");
-        for shape in SHAPES {
-            let drawing = symbol.drawing().with_shape(shape);
+        let code = encode_bytes("drawing", &QoolrConfig::new()).expect("the message fits");
+        for shape in SQUARE_STYLES {
+            let drawing = code.drawing().with_square_style(shape);
             for is_transparent in [false, true] {
                 let image = drawing.pixels(is_transparent).expect("the image is small");
                 let png = drawing.to_png(is_transparent).expect("the image is small");

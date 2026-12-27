@@ -4,7 +4,7 @@ use qoolr::image::{
     DynamicImage, ImageResult, Rgb, Rgb32FImage, RgbImage,
     imageops::{self, FilterType},
 };
-use qoolr::{Corners, DecodedSymbol, open_image};
+use qoolr::{Corners, DecodedCode, open_image};
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -14,8 +14,8 @@ use crate::{camera, explain};
 
 /// Share of the width of a photo that the code takes.
 const SHARE: f32 = 0.7;
-/// Photo pixels per tile, if [`PHOTO_SIDES`] allows it.
-const TILE_PIXELS: f32 = 10.0;
+/// Photo pixels per square, if [`PHOTO_SIDES`] allows it.
+const SQUARE_PIXELS: f32 = 10.0;
 /// Smallest and largest side of a photo in pixels.
 const PHOTO_SIDES: (f32, f32) = (900.0, 2000.0);
 
@@ -82,10 +82,10 @@ pub struct StressTest {
     /// The whole image, on white where it is transparent.
     image: RgbImage,
     /// The part with the codes, in linear light.
-    codes: Rgb32FImage,
+    crop: Rgb32FImage,
     /// Top left of that part in the image.
     start: [u32; 2],
-    symbols: Vec<DecodedSymbol>,
+    codes: Vec<DecodedCode>,
     /// Side of a photo in pixels.
     side: usize,
 }
@@ -162,28 +162,28 @@ impl StressTest {
 impl StressTest {
     /// Cuts the codes out of `image`, with some of what is around them.
     pub(crate) fn of(image: &DynamicImage) -> Option<Self> {
-        let symbols = find(image).into_symbols();
-        let tile = symbols.iter().map(tile_side).reduce(f32::min)?;
-        let corners = symbols.iter().flat_map(DecodedSymbol::corners);
+        let codes = find(image).into_codes();
+        let square = codes.iter().map(square_side).reduce(f32::min)?;
+        let corners = codes.iter().flat_map(DecodedCode::corners);
         let bounds = corners.fold([f32::MAX, f32::MAX, 0.0, 0.0], |bounds, (x, y)| {
             let [left, top, right, bottom] = bounds;
             [left.min(x), top.min(y), right.max(x), bottom.max(y)]
         });
-        let margin = 2.0 * tile;
+        let margin = 2.0 * square;
         let start = [bounds[0], bounds[1]].map(|edge| (edge - margin).max(0.0) as u32);
         let size = [bounds[2] - start[0] as f32, bounds[3] - start[1] as f32]
             .map(|length| (length + margin).ceil() as u32);
 
         let image = on_white(image);
-        let codes = imageops::crop_imm(&image, start[0], start[1], size[0], size[1]);
-        let codes = scene::linear(&codes.to_image());
-        let tiles = codes.width().max(codes.height()) as f32 / tile;
-        let side = (tiles * TILE_PIXELS / SHARE).clamp(PHOTO_SIDES.0, PHOTO_SIDES.1);
+        let crop = imageops::crop_imm(&image, start[0], start[1], size[0], size[1]);
+        let crop = scene::linear(&crop.to_image());
+        let squares = crop.width().max(crop.height()) as f32 / square;
+        let side = (squares * SQUARE_PIXELS / SHARE).clamp(PHOTO_SIDES.0, PHOTO_SIDES.1);
         Some(Self {
             image,
-            codes,
+            crop,
             start,
-            symbols,
+            codes,
             side: (side as usize).next_multiple_of(16),
         })
     }
@@ -202,8 +202,8 @@ impl StressTest {
                     self.side
                 };
                 let shot = shot(condition, severity);
-                let view = View::new(&self.codes, side, &shot);
-                let (width, height) = self.codes.dimensions();
+                let view = View::new(&self.crop, side, &shot);
+                let (width, height) = self.crop.dimensions();
                 let longest = width.max(height) as f32;
                 let middle = side as f32 / 2.0;
                 let places = self.places(|(x, y)| {
@@ -217,21 +217,21 @@ impl StressTest {
         };
         let reading = find(&open_image(&photo)?);
         // Codes can hold the same message, so the closest one of those is taken.
-        let mut missed: Vec<usize> = (0..self.symbols.len()).collect();
-        for symbol in reading.symbols() {
+        let mut missed: Vec<usize> = (0..self.codes.len()).collect();
+        for code in reading.codes() {
             let distance = |index: usize| {
-                let ([(x, y), ..], [(other_x, other_y), ..]) = (symbol.corners(), places[index]);
+                let ([(x, y), ..], [(other_x, other_y), ..]) = (code.corners(), places[index]);
                 (x - other_x).hypot(y - other_y)
             };
             let closest = (0..missed.len())
-                .filter(|&at| self.symbols[missed[at]].message() == symbol.message())
+                .filter(|&at| self.codes[missed[at]].message() == code.message())
                 .min_by(|&a, &b| distance(missed[a]).total_cmp(&distance(missed[b])));
             if let Some(at) = closest {
                 missed.remove(at);
             }
         }
         let problem = (!missed.is_empty()).then(|| {
-            let is_found = !reading.symbols().is_empty() || !reading.unreadable().is_empty();
+            let is_found = !reading.codes().is_empty() || !reading.unreadable().is_empty();
             let problem = if is_found {
                 explain::TOO_DAMAGED
             } else {
@@ -249,15 +249,15 @@ impl StressTest {
 
     /// Corners of all codes in a photo, in which `project` finds a pixel of the image.
     fn places(&self, project: impl Fn(Point) -> Point) -> Vec<Corners> {
-        let corners = self.symbols.iter().map(DecodedSymbol::corners);
+        let corners = self.codes.iter().map(DecodedCode::corners);
         corners.map(|corners| corners.map(&project)).collect()
     }
 }
 
-/// Pixels per tile along the first side of `symbol`.
-fn tile_side(symbol: &DecodedSymbol) -> f32 {
-    let [(x, y), (other_x, other_y), ..] = symbol.corners();
-    (x - other_x).hypot(y - other_y) / symbol.side_modules() as f32
+/// Pixels per square along the first side of `code`.
+fn square_side(code: &DecodedCode) -> f32 {
+    let [(x, y), (other_x, other_y), ..] = code.corners();
+    (x - other_x).hypot(y - other_y) / code.side() as f32
 }
 
 fn on_white(image: &DynamicImage) -> RgbImage {
@@ -272,8 +272,8 @@ fn on_white(image: &DynamicImage) -> RgbImage {
     })
 }
 
-/// What a chat app leaves of `image` after a few people passed it on, and how much smaller each side
-/// is.
+/// What a chat app leaves of `image` after a few people passed it on, and how much smaller each
+/// side is.
 fn forwarded(image: &RgbImage, severity: Severity) -> ImageResult<(Vec<u8>, [f32; 2])> {
     let (longest, quality, times) = severity.pick([(1080, 70, 1), (480, 45, 2), (240, 30, 3)]);
     let scale = (longest as f32 / image.width().max(image.height()) as f32).min(1.0);

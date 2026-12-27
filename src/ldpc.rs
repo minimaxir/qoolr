@@ -1,7 +1,7 @@
-//! Error correction: one quasi-cyclic repeat-accumulate LDPC codeword per symbol.
+//! Error correction: one quasi-cyclic repeat-accumulate LDPC codeword per color code.
 //!
-//! The whole payload is a single codeword, so every module carries evidence for every
-//! byte and local damage is averaged over the full symbol. The code is an array of
+//! The whole message is a single codeword, so every square carries evidence for every
+//! byte and local damage is averaged over the full color code. The code is an array of
 //! `lift x lift` circulants with 48 columns, or more at the lowest rates. Information
 //! columns are irregular; parity columns form one long accumulator, which makes encoding
 //! linear-time.
@@ -13,11 +13,11 @@
 //!
 //! Such a chain of parity bits wastes evidence at the lowest rates, because most of its checks
 //! hold no information bit at all. There, a small and dense code of the same kind carries the
-//! message, and every other bit of the symbol shows the sum of a few of its bits. Each sum is
+//! message, and every other bit of the color code shows the sum of a few of its bits. Each sum is
 //! one more parity check, so the decoder treats both alike.
 //!
 //! Nothing is stored in tables: encoder and decoder rebuild the same graph from
-//! `(info_columns, lift)` with integer arithmetic only, so a payload can fill a symbol of
+//! `(info_columns, lift)` with integer arithmetic only, so a message can fill a color code of
 //! any size exactly.
 
 use std::ops::Range;
@@ -153,8 +153,8 @@ pub(crate) fn info_bits(info_columns: usize, lift: usize) -> usize {
 }
 
 impl LdpcCode {
-    /// Builds the code for a symbol with room for 48 block columns of `lift` bits, of which
-    /// `info_columns` carry data.
+    /// Builds the LDPC code for a color code with room for 48 block columns of `lift` bits, of
+    /// which `info_columns` carry data.
     pub(crate) fn new(info_columns: usize, lift: usize) -> Self {
         let room = BLOCK_COLUMNS * lift;
         let (info_columns, lift) = dense_size(info_columns, lift);
@@ -567,7 +567,7 @@ fn shuffled(numbers: Range<usize>) -> impl Iterator<Item = usize> {
     })
 }
 
-/// The bits of a symbol in block columns of `lift` bits.
+/// The bits of a color code in block columns of `lift` bits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Codeword {
     lift: usize,
@@ -1102,7 +1102,7 @@ mod tests {
     }
 
     #[test]
-    fn low_rates_fill_the_symbol_with_sums() {
+    fn low_rates_fill_the_color_code_with_sums() {
         for (info_columns, lift) in [(1, 61), (3, 184), (MIN_PLAIN_COLUMNS - 1, 730)] {
             let code = LdpcCode::new(info_columns, lift);
             let room = BLOCK_COLUMNS * lift;

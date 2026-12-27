@@ -1,8 +1,8 @@
-//! Lists symbols that are too damaged, too steep or too tiny for a clear lattice of anchors.
+//! Lists codes that are too damaged, too steep or too tiny for a clear lattice of anchors.
 //!
-//! The module grid and small groups of crossings suggest where modules may lie. All anchors and
-//! pilots together then decide which of them form a symbol, and what is left of the grid tells
-//! precisely where its modules are.
+//! The square grid and small groups of crossings suggest where squares may lie. All anchors and
+//! pilots together then decide which of them form a code, and what is left of the grid tells
+//! precisely where its squares are.
 
 use std::cmp::Reverse;
 
@@ -10,7 +10,7 @@ use crate::parallel::prelude::*;
 use image::RgbImage;
 use image::imageops::{FilterType, resize};
 
-use crate::detect::{SCALES, find_crossings, select_crossings};
+use crate::detect::{Growth, SCALES, find_crossings, select_crossings};
 use crate::evidence::Mosaic;
 use crate::grid::{Anchorage, Windows};
 use crate::layout::Pitch;
@@ -20,14 +20,14 @@ use crate::pyramid::luma;
 
 /// Pixels of the largest copy of a photo that is searched for groups of crossings.
 const MAX_PIXELS: usize = 1 << 19;
-/// The same for the original photo if only its module grid is looked at.
+/// The same for the original photo if only its square grid is looked at.
 const MAX_GRID_PIXELS: usize = 1 << 20;
 
-/// A copy of a photo to look for symbols in, and how.
+/// A copy of a photo to look for codes in, and how.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Rescue<'a> {
     pub(crate) image: &'a RgbImage,
-    /// The copy to read symbols from.
+    /// The copy to read codes from.
     pub(crate) finer: &'a RgbImage,
     /// Size of `finer` relative to `image`.
     pub(crate) zoom: f32,
@@ -35,11 +35,11 @@ pub(crate) struct Rescue<'a> {
     pub(crate) is_coarse: bool,
 }
 
-/// A symbol that may be in a photo.
+/// A code that may be in a photo.
 pub(crate) struct Candidate {
     pub(crate) reading: Reading,
     pub(crate) placement: Placement,
-    /// The colors of its modules.
+    /// The colors of its squares.
     pub(crate) mosaic: Mosaic,
     /// Whether this is so likely and its place so precise that finer copies need no look.
     pub(crate) is_clear: bool,
@@ -60,7 +60,7 @@ fn pixels(image: &RgbImage) -> usize {
     image.width() as usize * image.height() as usize
 }
 
-/// Twice as large copy of a photo, in which the grid of tiny modules can be seen, or `None` if
+/// Twice as large copy of a photo, in which the grid of tiny squares can be seen, or `None` if
 /// it would be too large or empty.
 pub(crate) fn enlarged(photo: &RgbImage) -> Option<RgbImage> {
     (1..=MAX_PIXELS / 4).contains(&pixels(photo)).then(|| {
@@ -70,7 +70,7 @@ pub(crate) fn enlarged(photo: &RgbImage) -> Option<RgbImage> {
 }
 
 impl Rescue<'_> {
-    /// Lists the most plausible symbols, best first.
+    /// Lists the most plausible codes, best first.
     pub(crate) fn candidates(self) -> Vec<Candidate> {
         /// Most candidates.
         const LIMIT: usize = 3;
@@ -94,31 +94,32 @@ impl Rescue<'_> {
             .collect()
     }
 
-    /// Lattices that may belong to a symbol.
+    /// Lattices that may belong to a code.
     fn anchorages(self, windows: &Windows) -> Vec<Anchorage> {
         /// Lattices whose anchors are looked at closely, enough for some of every pitch.
         const LIMIT: usize = 24;
         /// Fewest windows of a grid in an image that is too large for a full search.
         const MIN_WINDOWS: usize = 40;
-        /// Smallest module, in pixels, that a finer copy does not show better.
-        const LEAST_MODULE: f32 = 1.2;
+        /// Smallest square, in pixels, that a finer copy does not show better.
+        const LEAST_SQUARE: f32 = 1.2;
         if pixels(self.image) > MAX_PIXELS {
             return windows.anchorages(MIN_WINDOWS, self.image);
         }
         let mut anchorages = windows.anchorages(1, self.image);
         let gray = luma(self.image);
-        let least_module = if self.is_coarse { LEAST_MODULE } else { 0.0 };
+        let least_square = if self.is_coarse { LEAST_SQUARE } else { 0.0 };
         for scale in SCALES {
             let crossings = find_crossings(&gray, scale, &[]);
             let crossings = select_crossings(
                 &crossings,
                 scale.step_ranges()[0].0,
                 (gray.width, gray.height),
+                Growth::Steady,
             );
             anchorages.extend(find_poses(
                 &crossings,
                 scale,
-                least_module,
+                least_square,
                 (self.image, windows),
             ));
         }
@@ -127,16 +128,16 @@ impl Rescue<'_> {
         anchorages
     }
 
-    /// Finds the exact place of a symbol, or returns `None` if there are none of its pilots.
+    /// Finds the exact place of a code, or returns `None` if there are none of its pilots.
     fn placed(
         self,
         reading: &Reading,
         anchorage: &Anchorage,
         windows: &Windows,
     ) -> Option<Candidate> {
-        /// Evidence, in nats, from which on a symbol is clear.
+        /// Evidence, in nats, from which on a code is clear.
         const CLEAR: f32 = 50.0;
-        /// Least evidence from the pilots, in nats, for each tile beyond the smallest symbol,
+        /// Least evidence from the pilots, in nats, for each tile beyond the smallest code,
         /// whose pilots may all be covered, and the most that is needed.
         const LEAST: (f32, f32) = (0.2, 60.0);
         let variants = [false, true].map(|is_loose| {
@@ -168,17 +169,17 @@ mod tests {
     use crate::encode::encode_bytes;
     use crate::hash::mix;
 
-    /// Pixels per module.
-    const MODULE: u32 = 3;
+    /// Pixels per square.
+    const SQUARE: u32 = 3;
 
-    /// A symbol of which almost every other module shows a random color.
+    /// A code of which almost every other square shows a random color.
     fn damaged() -> RgbImage {
-        let config = QoolrConfig::new().with_side_modules(58);
-        let symbol = encode_bytes(b"found by its grid", &config).expect("fits");
-        let drawing = symbol.drawing().with_module_pixels(MODULE);
+        let config = QoolrConfig::new().with_side(58);
+        let code = encode_bytes(b"found by its grid", &config).expect("fits");
+        let drawing = code.drawing().with_square_pixels(SQUARE);
         let mut image = drawing.to_image().expect("drawable");
         for (x, y, pixel) in image.enumerate_pixels_mut() {
-            let bits = mix(&[u64::from(x / MODULE), u64::from(y / MODULE)]);
+            let bits = mix(&[u64::from(x / SQUARE), u64::from(y / SQUARE)]);
             if bits % 100 < 45 {
                 pixel.0 = [8, 9, 10].map(|bit| if bits >> bit & 1 == 1 { 255 } else { 0 });
             }
@@ -187,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn half_destroyed_symbols_are_located() {
+    fn half_destroyed_codes_are_located() {
         let image = damaged();
         let rescue = Rescue {
             image: &image,
@@ -196,9 +197,9 @@ mod tests {
             is_coarse: false,
         };
         let candidates = rescue.candidates();
-        let best = candidates.first().expect("a symbol");
+        let best = candidates.first().expect("a code");
         assert_eq!(best.reading.format.size.tiles, 3);
-        let margin = (image.width() - MODULE * 58) as f32 / 2.0;
+        let margin = (image.width() - SQUARE * 58) as f32 / 2.0;
         let corner = best.placement.pixel(crate::geometry::Point::new(0.0, 0.0));
         assert!(
             (corner.x - margin).abs() < 2.0 && (corner.y - margin).abs() < 2.0,
@@ -207,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_images_show_no_symbol() {
+    fn plain_images_show_no_code() {
         let image = RgbImage::from_pixel(200, 200, image::Rgb([90, 120, 30]));
         let rescue = Rescue {
             image: &image,
@@ -232,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn images_smaller_than_a_module_are_harmless() {
+    fn images_smaller_than_a_square_are_harmless() {
         for size in [(1, 1), (1, 300), (300, 2), (17, 40)] {
             let image = RgbImage::from_fn(size.0, size.1, |x, y| image::Rgb([(x ^ y) as u8; 3]));
             let rescue = Rescue {

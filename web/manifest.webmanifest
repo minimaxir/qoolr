@@ -1,0 +1,17 @@
+{
+  "name": "qoolr",
+  "short_name": "qoolr",
+  "description": "Turn text into a square color code and read it back from a photo.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#cdd3d4",
+  "theme_color": "#cdd3d4",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
