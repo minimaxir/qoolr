@@ -1,0 +1,47 @@
+# Rust
+target/
+/mutants.out*
+*.profraw
+*.profdata
+*.dSYM/
+*.pdb
+rustc-ice-*.txt
+lcov.info
+flamegraph.svg
+perf.data*
+
+# Python
+.venv
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+*.egg-info/
+.ipynb_checkpoints
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+uv.lock
+dist/
+build/
+wheels/
+*.whl
+
+# JavaScript
+node_modules/
+/npm/pkg/
+/npm/LICENSE
+*.tgz
+
+# Local
+.env
+.env.*
+!.env.example
+.DS_Store
+.vscode/
+.claude/settings.local.json
+site/
+.cache/
