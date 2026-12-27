@@ -5,8 +5,11 @@
 #[allow(dead_code)]
 mod support;
 
-use qoolr::image::{DynamicImage, Rgba, RgbaImage, imageops};
-use qoolr::{Logo, Mask, ModuleShape, QoolrConfig, QoolrError, decode_image, encode_bytes};
+use qoolr::image::{DynamicImage, Rgb, RgbImage, Rgba, RgbaImage, imageops};
+use qoolr::{
+    DecodeOptions, DecodedSymbol, Logo, Mask, ModuleShape, QoolrConfig, QoolrError, decode_all,
+    decode_image, encode_bytes,
+};
 use support::camera::{Camera, Rng, photograph};
 
 /// Icons with wide and narrow parts, holes and thin lines.
@@ -112,6 +115,32 @@ fn shapes_combine_with_module_shapes_and_palettes() {
         let image = image.unwrap_or_else(|error| panic!("{style:?}: {error}"));
         let found = decode_image(&image.into()).expect("readable");
         assert_eq!(found.message(), b"styled", "{style:?}");
+    }
+}
+
+#[test]
+fn thin_shapes_are_found_beside_others() {
+    const CELL: u32 = 720;
+    // The last one is too thin for an unbroken lattice of anchors.
+    let names = ["heart", "cloud", "github"];
+    let mut page = RgbImage::from_pixel(CELL * names.len() as u32, CELL, Rgb([255; 3]));
+    for (index, name) in (0..).zip(names) {
+        let config = QoolrConfig::new().with_mask(icon(name));
+        let symbol = encode_bytes(name, &config).expect("the payload fits");
+        let drawing = symbol.drawing().with_margin_color([255; 3]);
+        let image = drawing.with_max_pixels(CELL).to_image().expect("readable");
+        imageops::replace(&mut page, &image, i64::from(CELL * index), 0);
+    }
+    let camera = Camera {
+        footprint: 900.0,
+        rotation: 8.0,
+        ..Camera::default()
+    };
+    for photo in [photograph(&page, &camera), page] {
+        let found = decode_all(&photo.into(), &DecodeOptions::new());
+        let texts = found.symbols().iter().map(DecodedSymbol::message_text);
+        assert!(texts.eq(names.map(Some)));
+        assert!(found.unreadable().is_empty());
     }
 }
 

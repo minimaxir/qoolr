@@ -848,12 +848,8 @@ impl<'a> Search<'a> {
     }
 
     /// Searches for symbols that are damaged or hardly visible. Once another one was read, only
-    /// those that are clear in a smoothed photo are worth the time.
+    /// those with gaps between their anchors, such as thin shapes, are worth the time.
     fn search_harder(&self, found: &mut Found) {
-        if !found.decoded.is_empty() {
-            self.search_levels(Growth::Strict, found);
-            return;
-        }
         while self.search_levels(Growth::Bridging, found) {}
         if found.decoded.is_empty() {
             while self.search_enlarged(found) {}
@@ -911,8 +907,7 @@ impl<'a> Search<'a> {
                 views,
             ));
         }
-        let is_thorough = growth != Growth::Strict && !self.options.is_quick;
-        is_thorough && self.read_doubtful(doubtful, found)
+        !self.options.is_quick && self.read_doubtful(doubtful, found)
     }
 
     /// Reads symbols from lattices that did not clearly show one.
