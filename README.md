@@ -2,7 +2,7 @@
 
 ![](docs/header.png)
 
-`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size; enough to encode 1 KB of data into a postage-stamp size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
+`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 10x the text capacity of a normal QR code of the same size; enough to encode 10 KB of data into a postage-stamp size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
 
 ![](docs/shapes.webp)
 
@@ -240,32 +240,20 @@ This is how many bytes fit after compression with 8 colors:
 
 Each limit below is the strongest setting tested at which all of 100 simulated photos were read, each with a different message and angle. The code has the default 8 colors, is 112 squares wide, and spans 300 pixels, or 2.6 per square. With 2 KB it is nearly full, while 100 bytes leave most of it to error correction.
 
-| Problem                                                  |                  2,048 random bytes |                    100 random bytes |
-| -------------------------------------------------------- | ----------------------------------: | ----------------------------------: |
-| **Angle and surface**                                    |                                     |                                     |
-| Rotation                                                 |                           any angle |                           any angle |
-| Tilt away from the camera                                |                                 60° |                                 60° |
-| Wrapped around a bottle, in degrees of its circumference |                                120° |               170° (highest tested) |
-| Barrel distortion of the lens                            |                30% (highest tested) |                30% (highest tested) |
-| **Distance and focus**                                   |                                     |                                     |
-| Distance, in pixels per square                           |                                 1.6 |                                   1 |
-| Blur (standard deviation)                                |                            2 pixels |                          3.2 pixels |
-| Motion blur                                              |                            6 pixels |                            6 pixels |
-| **Light and color**                                      |                                     |                                     |
-| Underexposed                                             |                   1/13 of the light |                   1/30 of the light |
-| Overexposed                                              |                      4.4x the light |                      8.9x the light |
-| Hard shadow over half of the code                        |               10% of the light left |             5% left (lowest tested) |
-| Warm light                                               | 5% of the blue left (lowest tested) | 5% of the blue left (lowest tested) |
-| Faded print                                              |            10% of the contrast left |            10% of the contrast left |
-| Grayscale, inverted, or red and blue swapped             |                                 yes |                                 yes |
-| **Image quality**                                        |                                     |                                     |
-| Sensor noise                                             |                20x (highest tested) |                20x (highest tested) |
-| JPEG quality                                             |                                  15 |                   5 (lowest tested) |
-| Mirrored                                                 |                                 yes |                                 yes |
-| **Damage**                                               |                                     |                                     |
-| Covered by a sticker anywhere on the code                |                     30% of the code |                     65% of the code |
-| Cut or torn off along one side                           |                     40% of the code |                     80% of the code |
-| Squares replaced with random colors                      |                                 20% |                                 55% |
+| Problem                             |    2,048 random bytes |        100 random bytes |
+| ----------------------------------- | --------------------: | ----------------------: |
+| Tilt away from the camera           |                   60° |                     60° |
+| Wrapped around a bottle             |                  120° |   170° (highest tested) |
+| Distance, in pixels per square      |                   1.6 |                       1 |
+| Blur (standard deviation)           |              2 pixels |              3.2 pixels |
+| Underexposed                        |     1/13 of the light |       1/30 of the light |
+| Hard shadow over half of the code   | 10% of the light left | 5% left (lowest tested) |
+| JPEG quality                        |                    15 |       5 (lowest tested) |
+| Covered by a sticker                |       30% of the code |         65% of the code |
+| Cut or torn off along one side      |       40% of the code |         80% of the code |
+| Squares replaced with random colors |                   20% |                     55% |
+
+Codes can also be read at any rotation, mirrored, in grayscale, or with inverted colors.
 
 Codes can survive a combination of any of these if at a lesser extent. The web app has a tester that allows you simulate whether a code can survive some poor inputs.
 
