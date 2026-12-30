@@ -37,7 +37,8 @@ pub enum LogoPosition {
 /// A picture to put on top of a code.
 ///
 /// The squares under its opaque parts and one square around them give way to the
-/// background, so logos of any shape stand out. By default the logo is scaled to a size that
+/// background, so logos of any shape stand out. Holes in the logo are cleared as well, since
+/// squares left there would look like a part of it. By default the logo is scaled to a size that
 /// leaves most of the error correction to the photo. More of it allows larger logos.
 #[derive(Clone, Copy)]
 #[must_use]
@@ -165,12 +166,47 @@ impl Clearing {
                 is_clear[start..start + 3].fill(true);
             }
         }
+        fill_holes(&mut is_clear, width);
         Self {
             width,
             height,
             count: is_clear.iter().filter(|&&is_clear| is_clear).count(),
             is_clear,
         }
+    }
+}
+
+/// Clears the squares of a grid with rows of `width` that cleared ones cut off from its border.
+fn fill_holes(is_clear: &mut [bool], width: usize) {
+    let height = is_clear.len() / width;
+    let is_border = |index: usize| {
+        let (row, column) = (index / width, index % width);
+        row == 0 || column == 0 || row + 1 == height || column + 1 == width
+    };
+    let mut is_hole: Vec<bool> = is_clear.iter().map(|&is_clear| !is_clear).collect();
+    let mut open: Vec<usize> = (0..is_clear.len())
+        .filter(|&index| is_border(index))
+        .collect();
+    while let Some(index) = open.pop() {
+        if !std::mem::take(&mut is_hole[index]) {
+            continue;
+        }
+        let (row, column) = (index / width, index % width);
+        if row > 0 {
+            open.push(index - width);
+        }
+        if row + 1 < height {
+            open.push(index + width);
+        }
+        if column > 0 {
+            open.push(index - 1);
+        }
+        if column + 1 < width {
+            open.push(index + 1);
+        }
+    }
+    for (is_clear, is_hole) in is_clear.iter_mut().zip(is_hole) {
+        *is_clear |= is_hole;
     }
 }
 
@@ -333,6 +369,24 @@ mod tests {
         assert!(layer.clears(99, 100 - layer.clearing.width));
         assert!(!layer.clears(99, 99));
         assert!(!layer.clears(0, 0));
+    }
+
+    #[test]
+    fn holes_in_a_logo_are_cleared_unless_they_are_open() {
+        let ring = |is_open: bool| {
+            RgbaImage::from_fn(100, 100, |x, y| {
+                let (across, down) = (f64::from(x) - 49.5, f64::from(y) - 49.5);
+                let is_gap = is_open && across > 0.0 && down.abs() < 20.0;
+                let is_opaque = (30.0..50.0).contains(&across.hypot(down)) && !is_gap;
+                Rgba([0, 0, 0, if is_opaque { 255 } else { 0 }])
+            })
+        };
+        for is_open in [false, true] {
+            let picture = ring(is_open);
+            let layer = Logo::new(&picture).place(SIDE, PARITY).expect("affordable");
+            assert_eq!(layer.clears(SIDE / 2, SIDE / 2), !is_open, "{is_open}");
+            assert!(!layer.clears(layer.top, layer.left), "{is_open}");
+        }
     }
 
     #[test]

@@ -7,6 +7,8 @@ always records is deleted, as only the screenshots are kept.
 Run from the repository root after `cargo build --release`:
 
     python demo/render.py demo/terminal.tape demo/roundtrip.tape
+
+Every tape but ``setup.tape``, which holds the settings they share, can be rendered.
 """
 
 import logging
