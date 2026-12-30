@@ -2,7 +2,7 @@
 
 ![](docs/header.png)
 
-`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 10x the text capacity of a normal QR code of the same size; enough to encode 10 KB of data into a postage-stamp size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
+`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 10x total the text capacity of a normal QR code of the same size; enough to encode 10 KB of data into a postage-stamp size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
 
 ![](docs/shapes.webp)
 
@@ -18,7 +18,7 @@ Each code in the following simulated photos contains the full text of this repo'
 
 More useful features of `qoolr`:
 
-- Colors can come from a gradient such as `viridis`, a common set of colors such as `cmyk` for printing, or from your own list of hex colors. Any perceptually-distinct palette works as the decoder learns them from the code itself.
+- Colors can come from a gradient such as `viridis`, a common set of colors such as `cmyk` for printing, or from your own list of hex colors. Any perceptually-distinct palette works as the decoder learns them from the code itself; colors that are too similar will be rejected with an appropriate error.
 - SVG output for lossless code scaling
 - Native text compression technique optimized for the short texts typically used in QR codes, allowing for 3x lossless capacity compared to no compression.
 - Extremely fast: reading a photo of a code takes only a few milliseconds, with poor images taking a couple second worst case. ([Benchmarks](#performance))
@@ -66,7 +66,7 @@ To build from a checkout of this repository instead, which requires Rust 1.90+ (
 | `qoolr icons`    | Lists the icon names for `encode --shape` |
 | `qoolr capacity` | Shows how many bytes fit into each size   |
 
-`qoolr help encode` lists every option of a command, here `encode`.
+`qoolr help <command>` lists every option of a command.
 
 Without an output file, `encode` draws the code in the terminal if the terminal supports image output:
 
@@ -101,7 +101,7 @@ qoolr decode photo.jpg -o notes.txt
 qoolr encode notes.txt -o heart.png --shape heart --palette candy --square-style rounded --transparent
 ```
 
-![](docs/heart.webp)
+<img src="docs/heart.webp" alt="A code in the shape of a heart, with rounded squares in candy colors" width="350">
 
 `--outline-color "#c8285a"` draws a line around the shape, and `--outline-width` sets how many squares wide it is.
 
@@ -111,7 +111,7 @@ A code needs 2, 4, 8, or 16 colors that are easy to tell apart. If your own list
 qoolr encode notes.txt -o custom.svg --palette "#14183c,#c8285a,#ff8c5a,#fff0dc" --square-style dots
 ```
 
-![](docs/custom.svg)
+<img src="docs/custom.svg" alt="A code made of dots in dark blue, red, orange, and cream" width="350">
 
 `--logo` puts an image on top of the code and `--watermark` blends one into all of it:
 
@@ -119,7 +119,7 @@ qoolr encode notes.txt -o custom.svg --palette "#14183c,#c8285a,#ff8c5a,#fff0dc"
 qoolr encode notes.txt -o branded.png --palette magma8 --square-style fluid --logo logo.png
 ```
 
-![](docs/branded.webp)
+<img src="docs/branded.webp" alt="A code in magma colors with the Rust logo in the middle" width="350">
 
 `--picture` makes the squares form an image. `--palette picture` takes the colors from that image, and a larger grid (`--side`, see [Capacity](#capacity)) gives it more detail:
 
@@ -127,7 +127,7 @@ qoolr encode notes.txt -o branded.png --palette magma8 --square-style fluid --lo
 qoolr encode notes.txt -o sunset.png --picture sunset.jpg --palette picture --side 220
 ```
 
-![](docs/sunset.webp)
+<img src="docs/sunset.webp" alt="A code whose squares form a sunset behind hills" width="350">
 
 Before it saves an image with a shape, logo, watermark, or picture, `qoolr` decodes the result itself and returns an error if that fails.
 
@@ -158,7 +158,7 @@ found = qoolr.decode(code.to_png())
 found.file_name, found.message  # ('ticket.pdf', b'%PDF-1.7 ...')
 ```
 
-The [Jupyter Notebook](notebooks/qoolr_demo.ipynb) has more examples, including how to exchange typed data with Pydantic and check codes from strangers.
+The [Jupyter Notebook](notebooks/qoolr_demo.ipynb) has more examples, including how to exchange structured JSON data with Pydantic and check codes from strangers.
 
 ### JavaScript
 
@@ -215,9 +215,9 @@ The message is compressed with a [context-mixing model](https://en.wikipedia.org
 
 ## Capacity
 
-A code is a grid of colored squares. By default, `qoolr` picks the smallest code that fits the message with at least 50% of the code spent on error correction, and any space left over becomes more error correction. `--error-correction` changes that minimum to about a tenth (`low`), a third (`medium`), or two thirds (`extreme`).
+By default, `qoolr` picks the smallest code that fits the message with at least 50% of the code spent on error correction, and any space left over becomes more error correction. `--error-correction` changes that minimum to about a tenth (`low`), a third (`medium`), or two thirds (`extreme`).
 
-This is how many bytes fit after compression with 8 colors and the default High error correction, next to a QR code of about the same width and a similar level of error correction (Q):
+This is how many bytes fit after compression with 8 colors and the default `high` error correction, next to a QR code of about the same width and a similar level of error correction (Q):
 
 | Squares per side | `qoolr` bytes | QR code bytes | Ratio |
 | ---------------: | ------------: | ------------: | ----: |
@@ -229,7 +229,7 @@ This is how many bytes fit after compression with 8 colors and the default High 
 |              148 |         3,751 |         1,168 |  3.2x |
 |    580 (largest) |        58,138 |           n/a |   n/a |
 
-The largest QR code is 177 squares wide and holds 1,663 bytes at that level. QR codes have no general compression, so the gap is wider for text: at least 10x for English prose.
+The largest QR code is 177 squares wide and holds 1,663 bytes at that level. Since `qoolr` has 3x compression for text and QR codes have no general compression, the gap is wider in that instance: at least 10x for English prose.
 
 Compared to a default palette of 8 colors, 4 colors hold about 2/3 as much, 2 colors hold 1/3 or less, and 16 colors hold 4/3 as much but need a sharp photo. `qoolr capacity --palette viridis4` prints every size for a palette.
 
@@ -256,7 +256,7 @@ Codes can survive a combination of any of these if at a lesser extent. The web a
 
 ![](docs/stress.png)
 
-These limits come from simulated photos, so real cameras and prints will differ. A smaller grid has less room for error correction, and a picture or shape uses some of it up. If one photo isn't enough, `--burst` combines several.
+These limits come from simulated photos: real cameras and prints will differ. A smaller grid has less room for error correction and a picture or shape uses some of it up. If one photo isn't enough, `--burst` combines several to improve the odds of decoding successfully.
 
 ## Choosing Settings
 
@@ -280,7 +280,6 @@ For any Issues and Pull Requests that are submitted to this repo (particularly b
 - About the name `qoolr`: yes, I'm aware it's a bad name. However, in a world where you can get a good name for a software projects just from asking Claude to scan your repository and get something contextually appropriate, I decided to go in the complete opposite direction and give it the _worst_ name to make it more memorable.
 - Anyone can make a code, so treat decoded content, file names, and media types as untrusted input. The web app decodes only in UTF-8 text. In Python, `max_message_bytes` limits how large a decompressed message can get.
 - The diamond-shape output has different-shaped anchors since after testing, decoding often failed without it.
-- The terminal screenshots were made with [vhs](https://github.com/charmbracelet/vhs) and then cropped to their text. The tapes are in the [`demo`](demo) folder.
 
 ## Maintainer/Creator
 
