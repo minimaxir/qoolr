@@ -6,7 +6,7 @@
 
 ![](docs/shapes.webp)
 
-`qoolr` is available as a Rust library and command-line tool ([crates.io](https://crates.io/crates/qoolr)/[docs.rs](https://docs.rs/qoolr/latest/qoolr/)), a Python library ([PyPI](https://pypi.org/project/qoolr/)), and a JavaScript package ([npm](https://www.npmjs.com/package/qoolr)). It is also available as a standalone web app at https://qoolr.minimaxir.com, with the ability to encode with all possible settings and the ability to decode images as well.
+`qoolr` is available as a Rust library and command-line tool ([crates.io](https://crates.io/crates/qoolr)/[docs.rs](https://docs.rs/qoolr/latest/qoolr/)), a Python library ([PyPI](https://pypi.org/project/qoolr/)), and a JavaScript package ([npm](https://www.npmjs.com/package/qoolr)). It is also available as a standalone web app at https://qoolr.minimaxir.com which runs offline in your browser, with the ability to encode with all possible settings and the ability to decode images as well.
 
 ![](docs/webapp.png)
 
@@ -38,7 +38,7 @@ To install the Python package (Python 3.11+) from [PyPI](https://pypi.org/projec
 uv pip install qoolr
 ```
 
-This also installs the `qoolr` command, so you need only one of the two. If PyPI has no prebuilt wheel for your platform, this builds the package from source, which also requires Rust 1.90+ and a C compiler.
+This also installs the `qoolr` command, so you need only one of the two. You may also download the CLI binary from [GitHub Releases](https://github.com/minimaxir/qoolr/releases). If PyPI has no prebuilt wheel for your platform, this builds the package from source, which also requires Rust 1.90+ and a C compiler.
 
 To install the JavaScript package (Node.js 22+ or a browser) from [npm](https://www.npmjs.com/package/qoolr):
 
