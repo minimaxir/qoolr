@@ -2,7 +2,7 @@
 
 ![](docs/header.png)
 
-`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a wide palette of colors and [any shape you want](https://github.com/minimaxir/icon-to-image).
+`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a wide [palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
 
 ![](docs/shapes.webp)
 
@@ -196,6 +196,16 @@ Turning off the default `cli` feature leaves out the command-line tool's depende
 qoolr = { version = "0.1", default-features = false, features = ["icons"] }
 ```
 
+## How It Works
+
+A QR code is located by the three large squares in its corners. `qoolr` instead puts a small marker every 18 squares in both directions, or every 9, 12, or 15 in the three smallest sizes. Seven of them are normally enough to find the code, so it can be cropped or torn on any side.
+
+One square in 36 has a color that is known in advance, or one in 9 in codes narrower than 40 squares. By comparing those squares with what the camera saw, the decoder learns how this photo changed the colors and how much neighboring squares blur into each other. Tinted and inverted photos therefore work too.
+
+The message is compressed with a context-mixing model that has already been trained on a built-in sample of links, contacts, notes, and data. An [LDPC code](https://en.wikipedia.org/wiki/Low-density_parity-check_code) then protects it, and the result is scattered over the whole grid so that a stain costs every part of the message a little instead of destroying one part. The decoder alternates between estimating colors and correcting errors, since each corrected bit improves the color estimate for the squares around it, and a checksum confirms the result.
+
+[QR_COMPARISON.md](QR_COMPARISON.md) describes the format and each decoding step in more detail.
+
 ## Capacity
 
 A code is a grid of colored squares. By default, `qoolr` picks the smallest code that fits the message with at least 50% of the code spent on error correction, and any space left over becomes more error correction. `--error-correction` changes that minimum to about a tenth (`low`), a third (`medium`), or two thirds (`extreme`).
@@ -257,27 +267,14 @@ These limits come from simulated photos, so real cameras and prints will differ.
 
 ## Choosing Settings
 
-- Use the default `rgb8` palette to fit the most data into a small or distant code. The colors of a gradient are closer together, so if you want one in bad conditions, use it with 4 colors (`viridis4`) and not 8.
+- Use the default `rgb8` palette to fit the most data into a small or distant code, as its colors are the most distinct and thus has the highest effective capacity. The colors of a gradient are closer together, so if you want one in bad conditions, use it with 4 colors (`viridis4`) and not 8.
 - A full code needs about 2 camera pixels per square, or 2.4 in poor photos. Codes that are 28 to 40 squares wide need 2.6 in poor photos, and the smallest size needs 2.2 and 3. With `--error-correction low`, codes in `rgb8` and `viridis4` need 2.6 in poor photos from 94 squares up, and 2.8 with 58 or 76 squares. Some other gradients with 4 colors, such as `magma4`, need 3 or more. The four smaller sizes then need 3 in ordinary photos and up to 4 in poor ones.
 - A short message gets the smallest code that fits, which leaves less room for extra error correction. If the code may get damaged, give it a larger grid: with 30 random bytes and 30% of the squares replaced with random colors, codes that are 22 squares wide were read in 4 of 96 simulated photos, 28 in 91, and 58 in all of them. If the code will be small in the photo, keep the small grid: in poor photos, 12 bytes could be read at 55 pixels wide with 22 squares, and needed about 80 with 58.
-- For packaging, use `cmyk4`. In simulated poor photos, 1 KB in 112 squares per side needed 1.8 camera pixels per square, the same as `rgb4`, and 2.3 when printed on brown cardboard. `cmyk8` with 2 KB needed 2.1, the same as `rgb8`, and 2.9 on cardboard. On white paper, printing plates that were off by 0.3 of a square cost 0.1 more.
 - 16 colors make a code smaller only in squares. In a photo, the same message needs more pixels with 16 colors than with 8.
 - Gradients with 8 colors need more pixels if you lower the error correction. A full `viridis8` code needed 2.8 per square in poor photos with `medium`. With `low` it needed 2.6 in ordinary photos and couldn't be read in poor ones, even at 3.4.
 - If you know how wide the code will be in the photo, `--footprint 270` picks the largest code that has at least 2.4 pixels per square at a width of 270 pixels.
-- A code with `--picture` turns its leftover space into the picture instead of extra error correction, so make it larger in the photo: 2.2 pixels per square with `rgb8` and 2.4 with a gradient, or 2.8 and 3.1 in poor photos.
 - A shape removes part of the code, so `qoolr` picks a larger size to make up for it. Codes with a shape are at least 76 squares wide, and icons that fill most of their square need the smallest ones: 500 random bytes take 58 squares per side without a shape, 76 with `circle`, 94 with `heart`, and 112 with `cat`. Very thin icons such as `slash` may be refused.
 - A logo uses a tenth of the error correction by default. `--logo-percent` can raise that for codes that will only be seen up close.
-- Save as PNG, WebP, or SVG, because JPEG blurs the colors. In print, make each square at least 4 printer dots wide (0.17 mm at 600 dpi).
-
-## How It Works
-
-A QR code is located by the three large squares in its corners. `qoolr` instead puts a small marker every 18 squares in both directions, or every 9, 12, or 15 in the three smallest sizes. Seven of them are normally enough to find the code, so it can be cropped or torn on any side.
-
-One square in 36 has a color that is known in advance, or one in 9 in codes narrower than 40 squares. By comparing those squares with what the camera saw, the decoder learns how this photo changed the colors and how much neighboring squares blur into each other. Tinted and inverted photos therefore work too.
-
-The message is compressed with a context-mixing model that has already been trained on a built-in sample of links, contacts, notes, and data. An LDPC code, the family of error correction used in Wi-Fi and 5G, then protects it, and the result is scattered over the whole grid so that a stain costs every part of the message a little instead of destroying one part. The decoder alternates between estimating colors and correcting errors, since each corrected bit improves the color estimate for the squares around it, and a checksum confirms the result.
-
-[QR_COMPARISON.md](QR_COMPARISON.md) describes the format and each decoding step in more detail.
 
 ## AI Disclosure
 
@@ -287,11 +284,9 @@ For any Issues and Pull Requests that are submitted to this repo (particularly b
 
 ## Miscellaneous Notes
 
-- Anyone can make a code, so treat decoded content, file names, and media types as untrusted input. In Python, `max_message_bytes` limits how large a decompressed message can get.
-- The first message that a process encodes or decodes takes about 0.1 seconds longer, because the compression model has to go through its sample text first.
+- About the name `qoolr`: yes, I'm aware it's a bad name. However, in a world where you can get a good name for a software projects just from asking Claude to scan your repository and get something contextually appropriate, I decided to go in the complete opposite direction and give it the _worst_ name to make it more memorable.
+- Anyone can make a code, so treat decoded content, file names, and media types as untrusted input. The web app decodes only in UTF-8 text. In Python, `max_message_bytes` limits how large a decompressed message can get.
 - The terminal screenshots were made with [vhs](https://github.com/charmbracelet/vhs) and then cropped to their text. The tapes are in the [`demo`](demo) folder.
-- `uv sync` creates a `.venv` with everything needed to run the notebook and the Python tests.
-- The tests for the web app run with `wasm-pack test --node --release web`, and `node --test web/engine.test.js` tests its JavaScript after the page is built. Its benchmarks run with `cargo bench -p qoolr-web --target wasm32-unknown-unknown`, which requires `wasm-bindgen-cli` 0.2.130 and `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner`.
 
 ## Maintainer/Creator
 
