@@ -21,7 +21,7 @@ More useful features of `qoolr`:
 - Colors can come from a gradient such as `viridis`, a common set of colors such as `cmyk` for printing, or from your own list of hex colors. Any perceptually-distinct palette works as the decoder learns them from the code itself; colors that are too similar will be rejected with an appropriate error.
 - SVG output for lossless code scaling
 - Native text compression technique optimized for the short texts typically used in QR codes, allowing for 3x lossless capacity compared to no compression.
-- Extremely fast: reading a photo of a code takes only a few milliseconds, with poor images taking a couple second worst case. ([Benchmarks](#performance))
+- Extremely fast: reading a photo of a code takes only a few milliseconds, with poor images taking a couple second worst case. ([Benchmarks](npm/README.md#speed))
 - Codes can be read at a tilt of 60°, around a bottle, in a shadow, or with parts covered or torn off. ([Limits](#what-a-code-survives))
 
 ## Installation
