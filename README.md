@@ -1,6 +1,10 @@
 # qoolr
 
-`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a wide palette of colors and shapes.
+![](docs/header.png)
+
+`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a wide palette of colors and [any shape you want](https://github.com/minimaxir/icon-to-image).
+
+![](docs/shapes.webp)
 
 `qoolr` is available as a Rust library and command-line tool (crates.io), a Python library (PyPI), and a JavaScript package (npm). It is also available as a standlone web app at https://qoolr.minimaxir.com, with the ability to encode with all possible settings and the ability to decode images as well.
 
@@ -10,7 +14,7 @@ Each code in the following simulated photos contains the full text of this repo'
 
 ![](docs/photos.webp)
 
-**qoolr codes cannot be decoded with normal QR code readers**. It is unlikely that qoolr code would ever replace QR code f[or the typical reasons](https://xkcd.com/927/), but that is why I am open sourcing qoolr: so people can make their own uses for it that are both novel and fun!
+**qoolr codes cannot be decoded with normal QR code readers**. It is unlikely that qoolr code would ever replace QR codes [for the typical reasons](https://xkcd.com/927/), but that is why I am open sourcing qoolr: so people can make their own use cases for the library that are both novel and fun!
 
 More useful features of `qoolr`:
 
@@ -245,7 +249,9 @@ Each limit below is the strongest setting tested at which all of 100 simulated p
 | Cut or torn off along one side                           |                     40% of the code |                     80% of the code |
 | Squares replaced with random colors                      |                                 20% |                                 55% |
 
-Codes can survive a combination of any of these if at a lesser extent.
+Codes can survive a combination of any of these if at a lesser extent. The web app has a tester that allows you simulate whether a code can survive some poor inputs.
+
+![](docs/stress.png)
 
 These limits come from simulated photos, so real cameras and prints will differ. A smaller grid has less room for error correction, and a picture or shape uses some of it up. If one photo isn't enough, `--burst` combines several.
 
