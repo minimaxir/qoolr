@@ -2,15 +2,15 @@
 
 ![](docs/header.png)
 
-`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a wide [palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
+`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
 
 ![](docs/shapes.webp)
 
-`qoolr` is available as a Rust library and command-line tool (crates.io), a Python library (PyPI), and a JavaScript package (npm). It is also available as a standlone web app at https://qoolr.minimaxir.com, with the ability to encode with all possible settings and the ability to decode images as well.
+`qoolr` is available as a Rust library and command-line tool (crates.io), a Python library (PyPI), and a JavaScript package (npm). It is also available as a standalone web app at https://qoolr.minimaxir.com, with the ability to encode with all possible settings and the ability to decode images as well.
 
 ![](docs/webapp.png)
 
-Each code in the following simulated photos contains the full text of this repo's 1,066 byte [MIT license](LICENSE): `qoolr` can recovered every byte from all six...at the same time. (copy/paste the image into the webapp if you want to check!)
+Each code in the following simulated photos contains the full text of this repo's 1,066 byte [MIT license](LICENSE): `qoolr` can recover every byte from all six...at the same time. (copy/paste the image into the webapp if you want to check!)
 
 ![](docs/photos.webp)
 
@@ -94,6 +94,8 @@ qoolr decode note.png
 qoolr decode photo.jpg -o notes.txt
 ```
 
+![A terminal in which the license text is read from a photo of a code covered in scribbles](docs/decode.png)
+
 ### Styling
 
 `--palette` sets the colors, `--square-style` sets how each square is drawn (`solid`, `fluid`, `dots`, `rounded`, or `diamonds`), and `--shape` cuts the code into an icon or the silhouette in an image file. `qoolr palettes` lists the names of the palettes, and `qoolr icons cat` the icons with "cat" in their name.
@@ -101,6 +103,8 @@ qoolr decode photo.jpg -o notes.txt
 ```sh
 qoolr encode notes.txt -o heart.png --shape heart --palette candy --square-style rounded --transparent
 ```
+
+<img src="docs/heart.webp" alt="A code in the shape of a heart, with rounded squares in candy colors" width="350">
 
 `--outline-color "#c8285a"` draws a line around the shape, and `--outline-width` sets how many squares wide it is.
 
@@ -110,17 +114,23 @@ A code needs 2, 4, 8, or 16 colors that are easy to tell apart. If your own list
 qoolr encode notes.txt -o custom.svg --palette "#14183c,#c8285a,#ff8c5a,#fff0dc" --square-style dots
 ```
 
+<img src="docs/custom.svg" alt="A code made of dots in dark blue, red, orange, and cream" width="350">
+
 `--logo` puts an image on top of the code and `--watermark` blends one into all of it:
 
 ```sh
 qoolr encode notes.txt -o branded.png --palette magma8 --square-style fluid --logo logo.png
 ```
 
+<img src="docs/branded.webp" alt="A code in magma colors with the Rust logo in the middle" width="350">
+
 `--picture` makes the squares form an image. `--palette picture` takes the colors from that image, and a larger grid (`--side`, see [Capacity](#capacity)) gives it more detail:
 
 ```sh
 qoolr encode notes.txt -o sunset.png --picture sunset.jpg --palette picture --side 220
 ```
+
+<img src="docs/sunset.webp" alt="A code whose squares form a sunset behind hills" width="350">
 
 Before it saves an image with a shape, logo, watermark, or picture, `qoolr` decodes the result itself and returns an error if that fails.
 
