@@ -39,7 +39,11 @@ const PICTURE_PALETTE_BITS: usize = 3;
 
 /// Square color codes that hold kilobytes and survive photos, damage and cropping.
 #[derive(Parser)]
-#[command(name = "qoolr", version)]
+#[command(
+    name = "qoolr",
+    version,
+    after_help = "Run `qoolr help <COMMAND>` to list every option of a command, such as `qoolr help encode`."
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
