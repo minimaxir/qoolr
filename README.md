@@ -3,9 +3,12 @@
 `qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a wide palette of colors and shapes.
 
 `qoolr` is available as a Rust library and command-line tool (crates.io), a Python library (PyPI), and a JavaScript package (npm). It is also available as a standlone web app at https://qoolr.minimaxir.com, with the ability to encode with all possible settings and the ability to decode images as well.
-![](docs/photos.webp)
 
-Each code in these simulated photos of stained, crumpled, torn, and scribbled-on paper, a bottle, and a shadow contains the full text of this repo's 1,066 byte [MIT license](LICENSE): `qoolr` can recovered every byte from all six...at the same time. (copy/paste the image into the webapp if you want to check!)
+![](docs/webapp.png)
+
+Each code in the following simulated photos contains the full text of this repo's 1,066 byte [MIT license](LICENSE): `qoolr` can recovered every byte from all six...at the same time. (copy/paste the image into the webapp if you want to check!)
+
+![](docs/photos.webp)
 
 **qoolr codes cannot be decoded with normal QR code readers**. It is unlikely that qoolr code would ever replace QR code f[or the typical reasons](https://xkcd.com/927/), but that is why I am open sourcing qoolr: so people can make their own uses for it that are both novel and fun!
 
@@ -20,27 +23,35 @@ More useful features of `qoolr`:
 
 ## Installation
 
-All packages are built from a checkout of this repository, which requires Rust 1.90+. The CLI and the Python package also need a C compiler.
-
-To install the CLI with Cargo:
+To install the CLI from [crates.io](https://crates.io/crates/qoolr), which requires Rust 1.90+ and a C compiler:
 
 ```sh
-cargo install --path .
+cargo install qoolr
 ```
 
-To install the Python package (Python 3.11+) into the current environment:
+To install the Python package (Python 3.11+) from [PyPI](https://pypi.org/project/qoolr/):
 
 ```sh
-uv pip install .
+uv pip install qoolr
 ```
 
-This also installs the `qoolr` command, so you need only one of the two.
+This also installs the `qoolr` command, so you need only one of the two. If PyPI has no prebuilt wheel for your platform, this builds the package from source, which also requires Rust 1.90+ and a C compiler.
 
-To build the JavaScript package (Node.js 22+), install [`wasm-pack`](https://github.com/wasm-bindgen/wasm-pack) and run this in the [`npm`](npm) folder. It runs the tests too, and leaves a `.tgz` file that you can pass to `npm install`:
+To install the JavaScript package (Node.js 22+ or a browser) from [npm](https://www.npmjs.com/package/qoolr):
 
 ```sh
-npm pack
+npm install qoolr
 ```
+
+To add the library to a Rust project:
+
+```sh
+cargo add qoolr
+```
+
+### From Source
+
+To build from a checkout of this repository instead, which requires Rust 1.90+ (and a C compiler for the CLI and the Python package), run `cargo install --path .` for the CLI or `uv pip install .` for the Python package. For the JavaScript package, install [`wasm-pack`](https://github.com/wasm-bindgen/wasm-pack) and run `npm pack` in the [`npm`](npm) folder. It runs the tests too, and leaves a `.tgz` file that you can pass to `npm install`.
 
 ## Usage
 
@@ -178,7 +189,7 @@ Turning off the default `cli` feature leaves out the command-line tool's depende
 
 ```toml
 [dependencies]
-qoolr = { path = "../qoolr", default-features = false, features = ["icons"] }
+qoolr = { version = "0.1", default-features = false, features = ["icons"] }
 ```
 
 ## Capacity

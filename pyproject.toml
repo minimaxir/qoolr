@@ -20,6 +20,9 @@ dynamic = ["version"]
 # Icons that codes can take the shape of.
 dependencies = ["icon-to-image>=0.3.0,<0.4"]
 
+[project.urls]
+Repository = "https://github.com/minimaxir/qoolr"
+
 [project.scripts]
 qoolr = "qoolr.qoolr:_main"
 

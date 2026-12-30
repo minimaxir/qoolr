@@ -5,6 +5,11 @@
   "keywords": ["qrcode", "barcode", "image", "color", "webassembly"],
   "license": "MIT",
   "author": "Max Woolf (https://minimaxir.com)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/minimaxir/qoolr.git",
+    "directory": "npm"
+  },
   "type": "module",
   "exports": {
     ".": {

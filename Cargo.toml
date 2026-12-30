@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.90"
 description = "High-capacity color codes that hold kilobytes and survive photos, damage and cropping."
 license = "MIT"
+repository = "https://github.com/minimaxir/qoolr"
 readme = "README.md"
 keywords = ["qrcode", "barcode", "image", "ldpc", "color"]
 categories = ["multimedia::images", "encoding", "command-line-utilities"]
