@@ -1088,7 +1088,10 @@ function codeBlock({ text, fileName }, source) {
   content.tabIndex = 0;
   content.dir = "auto";
   const parts = linked(text);
-  content.append(...parts.map((part) => (part.url ? link(part.url, part.text, !part.isPlain) : part.text)));
+  // Some content blockers for Safari wrap `append` such that it fails with a string.
+  content.replaceChildren(
+    ...parts.map((part) => (part.url ? link(part.url, part.text, !part.isPlain) : part.text)),
+  );
   const row = document.createElement("div");
   row.className = "row";
   const copy = document.createElement("button");
