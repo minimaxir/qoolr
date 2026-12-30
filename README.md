@@ -278,7 +278,8 @@ For any Issues and Pull Requests that are submitted to this repo (particularly b
 ## Miscellaneous Notes
 
 - About the name `qoolr`: yes, I'm aware it's a bad name. However, in a world where you can get a good name for a software projects just from asking Claude to scan your repository and get something contextually appropriate, I decided to go in the complete opposite direction and give it the _worst_ name to make it more memorable.
-- Anyone can make a code, so treat decoded content, file names, and media types as untrusted input. The web app decodes only in UTF-8 text. In Python, `max_message_bytes` limits how large a decompressed message can get.
+- 2-bit `qoolr` codes are allowed but does not have extra capacity compared to normal QR codes and not much stronger resistance to transformation. However, `qoolr` still allows more customization and faster decoding if you want to go that route.
+- Anyone can make a code: treat decoded content, file names, and media types as untrusted input especially from sources you do not know. The web app decodes only in UTF-8 text. In Python, `max_message_bytes` limits how large a decompressed message can get as a security precaution.
 - The diamond-shape output has different-shaped anchors since after testing, decoding often failed without it.
 
 ## Maintainer/Creator
