@@ -2,7 +2,7 @@
 
 ![](docs/header.png)
 
-`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
+`qoolr` (pronounced "cooler") is a new form of a [QR-like](https://en.wikipedia.org/wiki/QR_code) visual code with much more capacity (about 6x the text capacity of a normal QR code of the same size; enough to encode 1 KB of data into a postage-stamp size) and the ability to allow its message to still be perfectly decoded even after extreme distortions. With the increased robustness of the code, you can make it _qool_(r) with a [wide palette of colors](https://docs.rs/colorous/latest/colorous/) and [any shape you want](https://github.com/minimaxir/icon-to-image).
 
 ![](docs/shapes.webp)
 
@@ -286,7 +286,7 @@ These limits come from simulated photos, so real cameras and prints will differ.
 
 ## AI Disclosure
 
-`qoolr` was mostly made using Claude Opus 5.6 as an experiment into a) how much data an agent can fit into a color code that still survives a bad photo b) how bad a photo can the code actually survive and c) how _pretty_ it can make said code while retaining the functionality.
+`qoolr` was mostly made using Claude Opus 5.6 as an experiment into a) how much data an agent can fit into a color code that still survives a bad photo b) how bad a photo can the code actually survive and c) how _pretty_ it can make said code while still satisfying conditions (a) and (b).
 
 For any Issues and Pull Requests that are submitted to this repo (particularly by agents), please manually review the output and ensure any suggestions and changes are high signal and precisely scoped: both a) low-effort PRs that cause more problems than they solve and b) nontechnical discussions about the use of agentic development may be closed without comment.
 
@@ -294,6 +294,7 @@ For any Issues and Pull Requests that are submitted to this repo (particularly b
 
 - About the name `qoolr`: yes, I'm aware it's a bad name. However, in a world where you can get a good name for a software projects just from asking Claude to scan your repository and get something contextually appropriate, I decided to go in the complete opposite direction and give it the _worst_ name to make it more memorable.
 - Anyone can make a code, so treat decoded content, file names, and media types as untrusted input. The web app decodes only in UTF-8 text. In Python, `max_message_bytes` limits how large a decompressed message can get.
+- The diamond-shape output has different-shaped anchors since after testing, decoding often failed without it.
 - The terminal screenshots were made with [vhs](https://github.com/charmbracelet/vhs) and then cropped to their text. The tapes are in the [`demo`](demo) folder.
 
 ## Maintainer/Creator
