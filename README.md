@@ -6,7 +6,7 @@
 
 ![](docs/shapes.webp)
 
-`qoolr` is available as a Rust library and command-line tool ([crates.io](https://crates.io/crates/qoolr)/[docs.rs](https://docs.rs/qoolr/latest/qoolr/)), a Python library ([PyPI](https://pypi.org/project/qoolr/)), and a JavaScript package ([npm](https://www.npmjs.com/package/qoolr)). It is also available as a standalone web app at https://qoolr.minimaxir.com which runs offline in your browser, with the ability to encode with all possible settings and the ability to decode images as well. You can even run it on your phone to take photos!
+`qoolr` is available as a Rust library and command-line tool ([crates.io](https://crates.io/crates/qoolr)/[docs.rs](https://docs.rs/qoolr/latest/qoolr/)), a Python library ([PyPI](https://pypi.org/project/qoolr/)), and a JavaScript package ([npm](https://www.npmjs.com/package/qoolr)). It is also available as a standalone web app at https://qoolr.minimaxir.com which runs offline in your browser, with the ability to encode with all possible settings and the ability to decode images as well. You can even run it on your phone to use your phone's camera!
 
 ![](docs/webapp.png)
 
