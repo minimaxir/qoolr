@@ -21,7 +21,7 @@ These pairs have nearly the same width and similar error correction: the default
 
 The last row is about the size of a postage stamp. Its 3,751 bytes are enough for about 16 KB of English prose after compression.
 
-Color accounts for the gain. These are the capacities of a `qoolr` code that is 166 squares wide, compared with the 1,663 bytes of the largest QR code, which is 177 squares wide:
+Color and the increased information it allows accounts for the gain. These are the capacities of a `qoolr` code that is 166 squares wide, compared with the 1,663 bytes of the largest QR code, which is 177 squares wide:
 
 | Colors | qoolr bytes | Ratio |
 | -----: | ----------: | ----: |
@@ -91,13 +91,13 @@ With the lowest error correction, the largest codes hold 104,167 and 2,953 bytes
 
 The smallest `qoolr` code is 22 squares wide, and QR codes start at 21. Compression decides which one ends up smaller:
 
-| Message                                 |  Bytes | QR code (level Q)            | qoolr (default settings, no file name) |
-| --------------------------------------- | -----: | ---------------------------- | -------------------------------------- |
-| `https://github.com/minimaxir/byteseek` |     37 | 33 squares wide              | 22 squares wide, 82% error correction  |
-| This repo's [license](LICENSE)          |  1,066 | 145 squares wide             | 58 squares wide, 65% error correction  |
-| This repo's [README](README.md)         | 18,869 | At least 12 version 40 codes | 184 squares wide, 56% error correction |
+| Message                                 |   Bytes | QR code (level Q)            | qoolr (default settings, no file name) |
+| --------------------------------------- | ------: | ---------------------------- | -------------------------------------- |
+| `https://github.com/minimaxir/byteseek` |      37 | 33 squares wide              | 22 squares wide, 82% error correction  |
+| This repo's [license](LICENSE)          |   1,066 | 145 squares wide             | 58 squares wide, 65% error correction  |
+| This repo's [README](README.md)         | ~18,869 | At least 12 version 40 codes | 184 squares wide, 56% error correction |
 
-`qoolr` compresses the license to 396 bytes and the README to 5,072. QR codes have [compact modes](https://en.wikipedia.org/wiki/QR_code) for digits, uppercase text, and kanji, but a lowercase letter always takes a full byte.
+`qoolr` compresses the license to 396 bytes and the README to ~5,072. QR codes have [compact modes](https://en.wikipedia.org/wiki/QR_code) for digits, uppercase text, and kanji, but a lowercase letter always takes a full byte.
 
 A code with 22 squares per side has only nine position markers and little error correction to spare. If it may get damaged, a larger size (`--side 58`) stores the same link with 98% error correction.
 
