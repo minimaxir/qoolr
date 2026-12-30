@@ -69,7 +69,7 @@ To build from a checkout of this repository instead, which requires Rust 1.90+ (
 
 `qoolr help encode` lists every option of a command, here `encode`.
 
-Without an output file, `encode` draws the code in the terminal, which needs support for 24-bit color:
+Without an output file, `encode` draws the code in the terminal if the terminal supports image output:
 
 ```sh
 qoolr encode --text 'https://github.com/minimaxir/qoolr'
@@ -77,9 +77,7 @@ qoolr encode --text 'https://github.com/minimaxir/qoolr'
 
 ![A terminal with a color code of 22 by 22 squares below the command](docs/terminal.png)
 
-You can try the decoder on that screenshot: `qoolr decode docs/terminal.png` prints the link.
-
-To save the code, name a file with `-o`. Its extension picks PNG, WebP, or SVG. If the output is redirected instead, it is a PNG. `decode` then reads the message back:
+To save the code, name a file with `-o`. Its extension picks PNG, WebP, or SVG. `decode` then reads the message back:
 
 ```sh
 qoolr encode note.txt -o note.png --palette viridis8
@@ -212,7 +210,7 @@ A QR code is located by the three large squares in its corners. `qoolr` instead 
 
 One square in 36 has a color that is known in advance, or one in 9 in codes narrower than 40 squares. By comparing those squares with what the camera saw, the decoder learns how this photo changed the colors and how much neighboring squares blur into each other. Tinted and inverted photos therefore work too.
 
-The message is compressed with a context-mixing model that has already been trained on a built-in sample of links, contacts, notes, and data. An [LDPC code](https://en.wikipedia.org/wiki/Low-density_parity-check_code) then protects it, and the result is scattered over the whole grid so that a stain costs every part of the message a little instead of destroying one part. The decoder alternates between estimating colors and correcting errors, since each corrected bit improves the color estimate for the squares around it, and a checksum confirms the result.
+The message is compressed with a [context-mixing model](https://en.wikipedia.org/wiki/Context_mixing) that has already been trained on a built-in sample of links, contacts, notes, and data. An [LDPC code](https://en.wikipedia.org/wiki/Low-density_parity-check_code) then protects it, and the result is scattered over the whole grid so that a stain costs every part of the message a little instead of destroying one part. The decoder alternates between estimating colors and correcting errors, since each corrected bit improves the color estimate for the squares around it, and a checksum confirms the result.
 
 [QR_COMPARISON.md](QR_COMPARISON.md) describes the format and each decoding step in more detail.
 
