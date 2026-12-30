@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Turn text into a square color code and read it back from a photo. Text and photos stay on your device."
+    />
+    <meta name="theme-color" content="#cdd3d4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0c0d" media="(prefers-color-scheme: dark)" />
+    <title>qoolr: text in color codes</title>
+    <link
+      rel="icon"
+      href="icon.svg"
+    />
+
+    <!-- styles.css imports Blades into a cascade layer; preloading avoids the import waterfall. -->
+    <link rel="preload" as="style" href="vendor/blades.min.css" />
+    <link rel="preload" as="font" type="font/woff2" href="vendor/mona-sans-latin.woff2" crossorigin />
+
+    <script>
+      // Apply the saved preference before paint; otherwise follow the operating system.
+      try {
+        const theme = localStorage.getItem("qoolr-theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {
+        /* The system preference still works when storage is unavailable. */
+      }
+    </script>
+
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="modulepreload" href="app.js" />
+  </head>
+  <body>
+    <a href="#text" class="skip-link">Skip to the text</a>
+
+    <svg hidden>
+      <path id="download" d="M12 4v11m-5-5 5 5 5-5M5 20h14" />
+      <path id="copy" d="M9 9h11v11H9zM5 15H4V4h11v1" />
+      <path id="share" d="M12 15V3m-5 5 5-5 5 5M8 11H5v10h14V11h-3" />
+      <path id="expand" d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+      <path id="camera" d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" />
+      <path id="check" d="m5 13 4.5 4.5L19 7" />
+      <path id="cross" d="M6 6l12 12M18 6 6 18" />
+    </svg>
+
+    <header class="masthead">
+      <h1 class="name" aria-label="qoolr"><span style="--tile: #1f2a38">q</span><span style="--tile: #7d5a68">o</span><span style="--tile: #e3b05a">o</span><span style="--tile: #94c2ba">l</span><span style="--tile: #fdf6e3">r</span></h1>
+      <button type="button" class="icon-button" id="theme">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+          <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+        </svg>
+      </button>
+      <!-- A new tab, because the text of this one is not saved. -->
+      <a class="button icon-button" href="https://github.com/minimaxir/qoolr" target="_blank" rel="noopener" aria-label="qoolr on GitHub" data-tooltip="Source code on GitHub">
+        <svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8" />
+        </svg>
+      </a>
+    </header>
+
+    <!-- Says once what happened, instead of every change of the numbers on the page. -->
+    <p class="visually-hidden" id="announcer" role="status"></p>
+    <p class="visually-hidden" id="reading-announcer" role="status"></p>
+
+    <main class="wall">
+      <section class="encode" aria-labelledby="encode-title">
+        <div class="slab source">
+          <header class="head">
+            <h2 id="encode-title">Encode</h2>
+            <p>Turn text into a code</p>
+          </header>
+          <label for="text">Text</label>
+          <textarea id="text" rows="4" dir="auto" aria-describedby="text-problem" spellcheck="false" placeholder="Type or paste text">
+These colored squares spell out this message. Change the words, and the squares change too. If a few squares get dirty or covered, the message can still be read.</textarea>
+          <script>
+            // Keeps the text from the first letter on, and speaks up if the rest of the page does
+            // not load. app.js takes over from it.
+            var early = (() => {
+              const KEY = "qoolr-session";
+              const $ = (id) => document.getElementById(id);
+              const field = $("text");
+              const saved = () => {
+                try {
+                  return JSON.parse(sessionStorage.getItem(KEY)) ?? {};
+                } catch {
+                  return {};
+                }
+              };
+              const save = () => {
+                try {
+                  sessionStorage.setItem(KEY, JSON.stringify({ ...saved(), text: field.value }));
+                } catch {
+                  /* The text then lasts until the page is reloaded. */
+                }
+              };
+              const retry = () => location.reload();
+              field.value = saved().text ?? field.value;
+              field.addEventListener("input", save);
+              const slow = setTimeout(() => {
+                $("stage-status").hidden = true;
+                $("encode-error").hidden = false;
+                $("announcer").textContent = $("encode-error").textContent;
+                $("retry").hidden = false;
+                $("retry").addEventListener("click", retry);
+              }, 8000);
+              return {
+                stop() {
+                  clearTimeout(slow);
+                  field.removeEventListener("input", save);
+                  $("retry").removeEventListener("click", retry);
+                },
+              };
+            })();
+          </script>
+          <div class="row">
+            <label class="button plain">
+              Open a text file
+              <input type="file" id="text-file" class="visually-hidden" accept="text/*,.txt,.md,.json,.csv,.xml,.yaml,.yml,.toml,.html,.css,.js,.ts,.py,.rs,.log" />
+            </label>
+            <p class="hint" id="room">
+              <span id="text-size" data-tooltip="An estimate for a code of this size, because repetitive text takes less room. If the code size fits the text, a longer text gets a larger code."></span>
+              <span id="room-bar" aria-hidden="true" hidden></span>
+            </p>
+          </div>
+          <p id="text-problem" class="error" role="alert"></p>
+        </div>
+
+        <figure class="result" aria-label="Your code">
+          <div id="stage" aria-busy="true">
+            <canvas id="canvas" role="img" aria-label="Color code that holds the text" hidden></canvas>
+            <p id="stage-status">Loading&#8230;</p>
+            <p id="encode-error" class="error" hidden>The page is still loading. If this takes much longer, check the connection and try again.</p>
+            <button type="button" id="retry" hidden>Try again</button>
+            <button type="button" class="plain icon-button" id="enlarge" aria-label="Show the code in the whole window" data-tooltip="Show the code in the whole window" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#expand" /></svg>
+            </button>
+          </div>
+          <figcaption>
+            <p class="slab stats" id="encode-stats"></p>
+            <div class="downloads" role="group" aria-label="Copy or download the code">
+              <button type="button" id="copy-code" aria-label="Copy as PNG" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#copy" /></svg>
+                <span>Copy</span>
+              </button>
+              <button type="button" id="share-code" aria-label="Share as PNG" disabled hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#share" /></svg>
+                <span>Share</span>
+              </button>
+              <button type="button" data-format="png" aria-label="Download as PNG" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#download" /></svg>
+                <span>PNG</span>
+              </button>
+              <button type="button" data-format="svg" aria-label="Download as SVG" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#download" /></svg>
+                <span>SVG</span>
+              </button>
+            </div>
+          </figcaption>
+        </figure>
+
+        <details class="settings" id="settings" open>
+          <summary class="slab">Colors, squares and size</summary>
+
+          <!-- Outside a dialog, this method keeps the Enter key from sending the form. -->
+          <form id="settings-form" method="dialog">
+            <div class="slab fields">
+              <fieldset class="choices wide" id="color-mode">
+                <legend>Colors</legend>
+                <label><input type="radio" name="color-mode" value="gradient" checked /><span>Gradient</span></label>
+                <label data-tooltip="Separate colors, like those in a chart."><input type="radio" name="color-mode" value="set" /><span>Color set</span></label>
+                <label data-tooltip="You choose 2 to 16 colors."><input type="radio" name="color-mode" value="custom" /><span>Your list</span></label>
+                <label data-tooltip="Takes the colors from your picture." data-disabled-tooltip="This takes the colors from a picture. First add one under Picture below."><input type="radio" name="color-mode" value="picture" disabled /><span>Picture</span></label>
+              </fieldset>
+
+              <div class="palette wide">
+                <div class="strip" id="strip" role="img" aria-label="Colors used in the code"></div>
+                <select id="gradient" class="swatched" data-mode="gradient" aria-label="Gradient">
+                  <optgroup label="Several hues">
+                    <option value="retro" selected>Retro</option>
+                    <option value="sunset">Sunset</option>
+                    <option value="ocean">Ocean</option>
+                    <option value="forest">Forest</option>
+                    <option value="candy">Candy</option>
+                    <option value="neon">Neon</option>
+                    <option value="aurora">Aurora</option>
+                    <option value="ember">Ember</option>
+                    <option value="berry">Berry</option>
+                    <option value="ice">Ice</option>
+                  </optgroup>
+                  <optgroup label="Dark to light">
+                    <option value="viridis">Viridis</option>
+                    <option value="magma">Magma</option>
+                    <option value="inferno">Inferno</option>
+                    <option value="plasma">Plasma</option>
+                    <option value="cividis">Cividis</option>
+                    <option value="turbo">Turbo</option>
+                    <option value="warm">Warm</option>
+                    <option value="cool">Cool</option>
+                    <option value="cubehelix">Cubehelix</option>
+                  </optgroup>
+                  <optgroup label="One or two hues">
+                    <option value="blues">Blues</option>
+                    <option value="greens">Greens</option>
+                    <option value="greys">Greys</option>
+                    <option value="oranges">Oranges</option>
+                    <option value="purples">Purples</option>
+                    <option value="reds">Reds</option>
+                    <option value="blue_green">Blue-Green</option>
+                    <option value="blue_purple">Blue-Purple</option>
+                    <option value="green_blue">Green-Blue</option>
+                    <option value="orange_red">Orange-Red</option>
+                    <option value="purple_blue">Purple-Blue</option>
+                    <option value="purple_blue_green">Purple-Blue-Green</option>
+                    <option value="purple_red">Purple-Red</option>
+                    <option value="red_purple">Red-Purple</option>
+                    <option value="yellow_green">Yellow-Green</option>
+                    <option value="yellow_green_blue">Yellow-Green-Blue</option>
+                    <option value="yellow_orange_brown">Yellow-Orange-Brown</option>
+                    <option value="yellow_orange_red">Yellow-Orange-Red</option>
+                  </optgroup>
+                  <optgroup label="Light in the middle">
+                    <option value="spectral">Spectral</option>
+                    <option value="red_yellow_green">Red-Yellow-Green</option>
+                    <option value="red_yellow_blue">Red-Yellow-Blue</option>
+                    <option value="red_blue">Red-Blue</option>
+                    <option value="red_grey">Red-Grey</option>
+                    <option value="brown_green">Brown-Green</option>
+                    <option value="pink_green">Pink-Green</option>
+                    <option value="purple_green">Purple-Green</option>
+                    <option value="purple_orange">Purple-Orange</option>
+                  </optgroup>
+                  <optgroup label="Full circle">
+                    <option value="rainbow">Rainbow</option>
+                    <option value="sinebow">Sinebow</option>
+                  </optgroup>
+                </select>
+                <select id="color-set" data-counts="2 4 8" class="swatched" data-mode="set" aria-label="Color set" hidden>
+                  <option value="rgb" data-counts="4 8 16" selected>RGB, easiest to read</option>
+                  <option value="cmyk">CMYK, for packaging</option>
+                  <option value="category10">Category 10</option>
+                  <option value="tableau10">Tableau 10</option>
+                  <option value="accent">Accent</option>
+                  <option value="dark2">Dark 2</option>
+                  <option value="paired">Paired</option>
+                  <option value="pastel1">Pastel 1</option>
+                  <option value="pastel2">Pastel 2</option>
+                  <option value="set1">Set 1</option>
+                  <option value="set2">Set 2</option>
+                  <option value="set3">Set 3</option>
+                </select>
+                <div class="custom-colors" id="custom-colors" role="group" aria-label="Your colors" data-mode="custom" hidden>
+                  <button type="button" class="plain" id="add-color" aria-label="Add a color" data-tooltip="Add a color" data-disabled-tooltip="A code has at most 16 colors.">+</button>
+                  <button type="button" class="plain" id="remove-color" aria-label="Remove the last color" data-tooltip="Remove the last color" data-disabled-tooltip="A code needs at least 2 colors.">&minus;</button>
+                </div>
+                <p class="hint" id="strip-hint" hidden></p>
+              </div>
+
+              <fieldset class="choices wide" id="counts">
+                <legend>Number of colors</legend>
+                <label><input type="radio" name="count" value="2" /><span>2</span></label>
+                <label><input type="radio" name="count" value="4" /><span>4</span></label>
+                <label><input type="radio" name="count" value="8" checked /><span>8</span></label>
+                <label><input type="radio" name="count" value="16" /><span>16</span></label>
+                <p class="hint">Fewer are easier to read. More hold more text.</p>
+              </fieldset>
+            </div>
+
+            <div class="slab fields">
+              <fieldset class="choices wide" id="square-style">
+                <legend>Square style</legend>
+                <label><input type="radio" name="square-style" value="rounded" checked /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0.7" y="0.7" width="6.6" height="6.6" rx="1" /><rect x="8.7" y="0.7" width="6.6" height="6.6" rx="1" /><rect x="8.7" y="8.7" width="6.6" height="6.6" rx="1" /><rect x="16.7" y="8.7" width="6.6" height="6.6" rx="1" /><rect x="0.7" y="16.7" width="6.6" height="6.6" rx="1" /><rect x="16.7" y="16.7" width="6.6" height="6.6" rx="1" /></svg>Rounded</span></label>
+                <label><input type="radio" name="square-style" value="solid" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0" y="0" width="8" height="8" rx="0" /><rect x="8" y="0" width="8" height="8" rx="0" /><rect x="8" y="8" width="8" height="8" rx="0" /><rect x="16" y="8" width="8" height="8" rx="0" /><rect x="0" y="16" width="8" height="8" rx="0" /><rect x="16" y="16" width="8" height="8" rx="0" /></svg>Solid</span></label>
+                <label><input type="radio" name="square-style" value="fluid" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 0h8a4 4 0 0 1 4 4v4h4a4 4 0 0 1 4 4v8a4 4 0 0 1-8 0v-4h-4a4 4 0 0 1-4-4V8H4a4 4 0 0 1 0-8z" /><circle cx="4" cy="20" r="4" /></svg>Fluid</span></label>
+                <label><input type="radio" name="square-style" value="dots" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="0.4" y="0.4" width="7.2" height="7.2" rx="3.6" /><rect x="8.4" y="0.4" width="7.2" height="7.2" rx="3.6" /><rect x="8.4" y="8.4" width="7.2" height="7.2" rx="3.6" /><rect x="16.4" y="8.4" width="7.2" height="7.2" rx="3.6" /><rect x="0.4" y="16.4" width="7.2" height="7.2" rx="3.6" /><rect x="16.4" y="16.4" width="7.2" height="7.2" rx="3.6" /></svg>Dots</span></label>
+                <label><input type="radio" name="square-style" value="diamonds" /><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 0l4 4-4 4-4-4z" /><path d="M12 0l4 4-4 4-4-4z" /><path d="M12 8l4 4-4 4-4-4z" /><path d="M20 8l4 4-4 4-4-4z" /><path d="M4 16l4 4-4 4-4-4z" /><path d="M20 16l4 4-4 4-4-4z" /></svg>Diamonds</span></label>
+              </fieldset>
+
+              <div class="field">
+                <label for="shape"><span data-tooltip="Cuts the code into this shape, which leaves less room for text.">Shape</span></label>
+                <select id="shape">
+                  <option value="" selected>Square</option>
+                  <option value="apple">Apple</option>
+                  <option value="cat">Cat</option>
+                  <option value="cloud">Cloud</option>
+                  <option value="dove">Dove</option>
+                  <option value="frog">Frog</option>
+                  <option value="github">GitHub</option>
+                  <option value="heart">Heart</option>
+                  <option value="house">House</option>
+                  <option value="key">Key</option>
+                  <option value="leaf">Leaf</option>
+                  <option value="moon">Moon</option>
+                  <option value="star">Star</option>
+                  <option value="custom">Your image</option>
+                </select>
+                <p id="shape-problem" class="error" role="alert"></p>
+                <div class="chooser" id="shape-custom" hidden>
+                  <label class="button plain">
+                    Choose an image
+                    <input type="file" id="shape-file" class="visually-hidden" accept="image/png,image/jpeg,image/webp" aria-describedby="shape-name shape-hint" />
+                  </label>
+                  <p class="file-name" id="shape-name"></p>
+                  <p class="hint" id="shape-hint">A dark shape on white, or a PNG or WebP with a transparent background.</p>
+                </div>
+              </div>
+
+              <div class="field" id="outline-field" hidden>
+                <label for="outline"><span data-tooltip="A line around the shape. The automatic color stands out from the background.">Outline</span></label>
+                <select id="outline">
+                  <option value="" selected>None</option>
+                  <option value="automatic">Automatic color</option>
+                  <option value="custom">Your color</option>
+                </select>
+                <input type="color" id="outline-color" value="#c8285a" aria-label="Outline color" hidden />
+              </div>
+
+              <div class="field">
+                <label for="picture"><span data-tooltip="Puts your image into the code. Either the squares form the image, or it covers the middle as a logo.">Picture</span></label>
+                <select id="picture">
+                  <option value="" selected>None</option>
+                  <option value="picture">Made of squares</option>
+                  <option value="logo">Centered logo</option>
+                </select>
+                <div class="chooser" id="picture-custom" hidden>
+                  <label class="button plain">
+                    Choose a picture
+                    <input type="file" id="picture-file" class="visually-hidden" accept="image/png,image/jpeg,image/webp" aria-describedby="picture-name" />
+                  </label>
+                  <p class="file-name" id="picture-name"></p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="background"><span data-tooltip="The color between the squares and of the margin around the code. A clear margin shows what is behind it, but the gaps stay filled, because the lightest squares look the same.">Background</span></label>
+                <select id="background">
+                  <option value="" selected>Lightest color</option>
+                  <option value="#ffffff">White</option>
+                  <option value="#8a9396">Grey</option>
+                  <option value="#000000">Black</option>
+                  <option value="custom">Your color</option>
+                  <option value="transparent">Clear margin</option>
+                </select>
+                <input type="color" id="background-color" value="#1b4b94" aria-label="Background color" hidden />
+              </div>
+
+              <div class="field">
+                <label for="error-correction"><span data-tooltip="Keeps the code readable when part of it is dirty, covered or blurred. More of it leaves less room for text.">Error correction</span></label>
+                <select id="error-correction" aria-describedby="error-correction-raised error-correction-hint">
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high" selected>High</option>
+                  <option value="extreme">Extreme</option>
+                </select>
+                <p class="hint" id="error-correction-raised" role="status"></p>
+              </div>
+
+              <div class="field">
+                <label for="side"><span data-tooltip="The number of squares on each side. A larger code holds more text and survives more damage, but a photo of it must be sharper.">Code size</span></label>
+                <select id="side">
+                  <option value="" selected>Fits the text</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="image-pixels"><span data-tooltip="The most pixels on each side of the PNG and of the copied image. Squares get as many whole pixels as fit. An SVG is sharp at any size.">Image size</span> <output for="image-pixels" id="image-pixels-value">768 px</output></label>
+                <input type="range" id="image-pixels" min="640" max="4096" step="128" value="768" aria-valuetext="768 pixels" aria-describedby="image-pixels-hint" />
+              </div>
+
+              <p class="hint wide" id="image-pixels-hint"></p>
+              <p class="hint wide" id="error-correction-hint"></p>
+              <button type="button" class="plain wide" id="reset-settings" data-tooltip="Returns every setting to its default. Your text stays." data-disabled-tooltip="All settings are at their defaults." disabled>Reset settings</button>
+            </div>
+          </form>
+        </details>
+      </section>
+
+      <section class="decode" aria-labelledby="decode-title">
+        <div class="slab source">
+          <header class="head">
+            <h2 id="decode-title">Decode</h2>
+            <p>Get the text back from an image</p>
+          </header>
+          <label class="drop" id="drop">
+            <input type="file" id="photo-file" class="visually-hidden" accept="image/png,image/jpeg,image/webp" />
+            <span class="photo" id="photo" hidden></span>
+            <span class="button">Choose an image</span>
+            <span class="hint">Or drop or paste one here</span>
+          </label>
+          <div class="scanner" id="scanner" hidden>
+            <video id="viewfinder" muted playsinline aria-label="Picture of the camera"></video>
+            <p class="hint" id="scan-hint" role="status"></p>
+          </div>
+          <div class="sources">
+            <button type="button" class="plain" id="use-camera" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#camera" /></svg>
+              <span id="camera-label">Scan with the camera</span>
+            </button>
+            <button type="button" class="plain" id="read-own" data-tooltip="Tries out Decode with the code you just made." data-disabled-tooltip="There is no code to read." disabled>Read the code from Encode</button>
+          </div>
+        </div>
+
+        <div class="slab readout" id="readout">
+          <p class="stats" id="decode-stats"></p>
+          <p id="decode-error" class="error" role="alert" hidden></p>
+          <div id="texts">
+            <p class="hint">The text appears here. An image may show several codes, at any angle.</p>
+          </div>
+        </div>
+
+        <section class="slab stress" aria-labelledby="stress-title">
+          <h3 id="stress-title">Stress test</h3>
+          <p class="hint">Takes 15 simulated photos of the code in bad conditions and tries to read each one. Test a real print too before you rely on it.</p>
+          <fieldset class="choices" id="severities">
+            <legend>Conditions</legend>
+            <label><input type="radio" name="severity" value="Everyday" /><span>Everyday</span></label>
+            <label><input type="radio" name="severity" value="Rough" checked /><span>Rough</span></label>
+            <label><input type="radio" name="severity" value="Extreme" /><span>Extreme</span></label>
+          </fieldset>
+          <button type="button" id="run-trials" data-tooltip="Photographs the code that was read above." data-disabled-tooltip="First read a code above." disabled>Test this code</button>
+          <p class="stats" id="trial-stats" role="status"></p>
+          <ul class="trials" id="trials"></ul>
+        </section>
+      </section>
+    </main>
+
+    <dialog class="trial" id="trial" aria-labelledby="trial-name">
+      <article>
+        <div class="photo" id="trial-photo"></div>
+        <header>
+          <h3 id="trial-name"></h3>
+          <span class="verdict" id="trial-verdict"></span>
+        </header>
+        <p id="trial-story"></p>
+        <p class="error" id="trial-problem"></p>
+        <form method="dialog"><button class="plain">Close</button></form>
+      </article>
+    </dialog>
+
+    <dialog class="poster" id="poster" aria-label="Your code">
+      <img id="poster-image" alt="Color code that holds the text" />
+      <form method="dialog"><button class="plain">Close</button></form>
+    </dialog>
+
+    <footer>
+      <p>
+        qoolr codes are not QR codes, and QR apps cannot read them. qoolr is free for personal and
+        commercial use, and puts no conditions on the codes you make.
+      </p>
+      <p>Text, images and video stay on your device. &copy; 2026 Max Woolf, MIT License.</p>
+    </footer>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

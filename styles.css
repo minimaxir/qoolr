@@ -1,0 +1,1869 @@
+/* Blades (a Pico fork that keeps the --pico-* variables) in a cascade layer: every rule below
+   wins without specificity or !important. */
+@import url("vendor/blades.min.css") layer(blades);
+
+/* The width axis of Mona Sans lets a letter of the name fill its square tile. */
+@font-face {
+  font-family: "Mona Sans";
+  font-weight: 400 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  src: url("vendor/mona-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Mona Sans";
+  font-weight: 400 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  src: url("vendor/mona-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ========================================
+   Tokens
+   ======================================== */
+
+/* Registered, so that the page changes its glaze gradually. JavaScript takes them from the code. */
+@property --encode-seed {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #26626b;
+}
+
+@property --decode-seed {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c65b4c;
+}
+
+:root {
+  color-scheme: light dark;
+  transition:
+    --encode-seed 0.4s,
+    --decode-seed 0.4s;
+
+  /* The page is a wall of large plain slabs. Only its joints and the code are mosaic. */
+  --joint: 4px;
+  --masthead: 3.5rem;
+  --wall: light-dark(#cdd3d4, #0a0c0d);
+  --slab: light-dark(#fafbfb, #1a1e20);
+  --recess: light-dark(#edf0f0, #111415);
+  --raised: light-dark(#e2e7e7, #2b3134);
+  --text: light-dark(#14181a, #f1f4f4);
+  --quiet: light-dark(#505a5e, #aab4b8);
+  --edge: light-dark(#8b9599, #6d777b);
+  --alarm: light-dark(#a3261d, #ff9d92);
+
+  --font: "Mona Sans", "Avenir Next", sans-serif;
+  --control: 2.625rem;
+  --radius: 5px;
+
+  --pico-font-family: var(--font);
+  --pico-font-size: 100%;
+  --pico-line-height: 1.4;
+  --pico-border-radius: var(--radius);
+  --pico-background-color: var(--wall);
+  --pico-color: var(--text);
+  --pico-muted-color: var(--quiet);
+  --pico-form-element-background-color: var(--recess);
+  --pico-form-element-active-background-color: var(--recess);
+  --pico-form-element-border-color: var(--edge);
+  --pico-form-element-color: var(--text);
+  --pico-form-element-placeholder-color: var(--quiet);
+  --pico-box-shadow: none;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Whatever the colors of the code, white text stays readable on --glaze and --glaze-text on a
+   slab, because only hue and chroma follow the seed. */
+.encode {
+  --seed: var(--encode-seed);
+}
+
+.decode,
+.trial {
+  --seed: var(--decode-seed);
+}
+
+.encode,
+.decode,
+.trial {
+  --glaze: light-dark(
+    oklch(from var(--seed) clamp(0.36, l, 0.52) min(c, 0.17) h),
+    oklch(from var(--seed) clamp(0.47, l, 0.52) min(c, 0.17) h)
+  );
+  --glaze-hover: oklch(from var(--glaze) calc(l - 0.06) c h);
+  --glaze-text: light-dark(
+    oklch(from var(--seed) 0.44 min(c, 0.16) h),
+    oklch(from var(--seed) 0.84 min(c, 0.12) h)
+  );
+}
+
+/* ========================================
+   Base
+   ======================================== */
+html,
+body {
+  background: var(--wall);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  margin: 0;
+  padding: 0 var(--joint);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Covers its button, so that the browser scrolls to all of it when it gets the focus. */
+.button > .visually-hidden,
+.drop > .visually-hidden {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  clip-path: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: 1rem;
+  z-index: 10;
+  padding: 0.5rem 1rem;
+  background: var(--text);
+  color: var(--slab);
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+p,
+figure,
+h1,
+h2,
+h3 {
+  margin: 0;
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  height: var(--masthead);
+  padding: 0 0.75rem 0 1rem;
+}
+
+/* The name in five tiles of the code's own colors, each with whichever of black and white is
+   easier to read on it. */
+.name {
+  display: flex;
+  gap: 3px;
+  margin-right: auto;
+  font-size: 1.375rem;
+}
+
+.name span {
+  --tile: var(--encode-seed);
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding-bottom: 0.125rem;
+  border-radius: 3px;
+  background: var(--tile);
+  box-shadow: var(--gloss);
+  color: oklch(from var(--tile) clamp(0.16, (0.66 - l) * 1000, 0.99) 0 0);
+  font-weight: 700;
+  font-stretch: 125%;
+  line-height: 1;
+  transition: background-color 0.4s;
+}
+
+.name span,
+button,
+.button,
+.strip i {
+  --gloss: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -2px 0 rgb(0 0 0 / 0.16);
+}
+
+/* ========================================
+   The wall
+   ======================================== */
+.wall {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+  gap: var(--joint);
+  padding: 0;
+}
+
+.encode {
+  display: grid;
+  grid-template:
+    "source result" auto
+    "settings result" 1fr / minmax(22rem, 27rem) minmax(0, 1fr);
+  gap: var(--joint);
+  min-width: 0;
+  margin: 0;
+}
+
+.decode {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: var(--joint);
+  min-width: 0;
+  margin: 0;
+}
+
+.slab {
+  min-width: 0;
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--slab);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.875rem;
+  margin-bottom: 0.75rem;
+}
+
+.head h2 {
+  color: var(--glaze-text);
+  font-size: 1.875rem;
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.head p {
+  color: var(--quiet);
+}
+
+.encode .source {
+  grid-area: source;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.hint {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.hint:empty {
+  display: none;
+}
+
+.error {
+  color: var(--alarm);
+  font-weight: 500;
+}
+
+.error:empty {
+  display: none;
+}
+
+#text-problem,
+#shape-problem {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+#stage #retry {
+  margin-top: 0.75rem;
+}
+
+/* ========================================
+   Controls
+   ======================================== */
+label,
+legend {
+  width: auto;
+  margin: 0 0 0.375rem;
+  padding: 0;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+button,
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: var(--control);
+  margin: 0;
+  padding: 0.375rem 1rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--glaze);
+  box-shadow: var(--gloss);
+  color: #fff;
+  font: 600 0.9375rem / 1.2 var(--font);
+  cursor: pointer;
+  transition: translate 0.08s;
+}
+
+:is(button, .button):hover:not(:disabled) {
+  background: var(--glaze-hover);
+}
+
+:is(button, .button):active:not(:disabled) {
+  box-shadow: none;
+  translate: 0 1px;
+}
+
+/* What is not the main thing to do. */
+.plain,
+.text button {
+  background: var(--raised);
+  box-shadow: none;
+  color: var(--text);
+}
+
+:is(.plain, .text button):hover:not(:disabled) {
+  background: color-mix(in oklab, var(--glaze) 22%, var(--raised));
+}
+
+.row > * {
+  flex: none;
+}
+
+/* How much of the predicted room the text takes, in whole tiles. */
+#room {
+  flex: 1 1 9rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#room.is-full {
+  color: var(--alarm);
+  font-weight: 500;
+}
+
+#room-bar {
+  --tile: 0.5rem;
+  --pitch: calc(var(--tile) + 2px);
+  display: block;
+  height: var(--tile);
+  margin-top: 0.25rem;
+  background:
+    linear-gradient(currentColor 0 0) 0 / round(up, var(--share) * 100%, var(--pitch)) no-repeat,
+    var(--raised);
+  color: var(--glaze);
+  mask: repeating-linear-gradient(90deg, #000 0 var(--tile), #0000 0 var(--pitch));
+}
+
+.is-full #room-bar {
+  color: inherit;
+}
+
+button:disabled {
+  background: var(--raised);
+  box-shadow: none;
+  color: var(--quiet);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.button:has(:focus-visible),
+.drop:has(:focus-visible) .button {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.icon-button,
+.icon-button:hover:not(:disabled) {
+  width: var(--control);
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--slab);
+}
+
+textarea {
+  width: 100%;
+  height: 7rem;
+  min-height: 5rem;
+  margin: 0 0 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--recess);
+  color: var(--text);
+  font: 400 1rem / 1.4 var(--font);
+  resize: vertical;
+}
+
+textarea.is-target {
+  outline: 3px solid var(--glaze-text);
+}
+
+/* Radio buttons as one course of tiles. */
+.choices {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin-bottom: 0.375rem;
+}
+
+/* Its first and last names are the longest. */
+#square-style {
+  grid-template-columns: 5fr 4fr 4fr 4fr 5.5fr;
+}
+
+.choices > label {
+  position: relative;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choices span {
+  display: grid;
+  place-items: center;
+  gap: 0.25rem;
+  min-height: var(--control);
+  padding: 0.375rem 0.125rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  text-align: center;
+}
+
+.choices svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: currentColor;
+}
+
+.choices label:hover span {
+  background: color-mix(in oklab, var(--glaze) 22%, var(--raised));
+}
+
+.choices :checked + span,
+.choices label:hover :checked + span {
+  background: var(--glaze);
+  /* Some glazes are about as dark as the buttons beside them. */
+  box-shadow: inset 0 0 0 2px var(--glaze-text);
+  color: #fff;
+  font-weight: 600;
+}
+
+.choices :disabled {
+  cursor: not-allowed;
+}
+
+.choices :disabled + span,
+.choices label:hover :disabled + span {
+  background: var(--recess);
+  color: var(--quiet);
+}
+
+.choices :focus-visible + span {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+#counts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: row;
+}
+
+#counts:has(> [hidden]) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.choices .hint {
+  grid-column: 1 / -1;
+  margin-top: 0.25rem;
+}
+
+/* Tooltips. Blades draws them in one line over the middle of their host. Here they wrap and stay
+   inside the window, and disabled controls can say what they wait for. */
+[data-tooltip] {
+  anchor-name: --host;
+  anchor-scope: --host;
+}
+
+[data-tooltip]:is(label, button, a) {
+  border-bottom: 0;
+  cursor: pointer;
+}
+
+span[data-tooltip] {
+  border-bottom: 1px dotted var(--edge);
+}
+
+button[data-tooltip]:disabled {
+  pointer-events: auto;
+  cursor: not-allowed;
+}
+
+[data-tooltip]::before {
+  display: none;
+  width: max-content;
+  max-width: min(17rem, 100vw - 1rem);
+  padding: 0.5rem 0.625rem;
+  background: var(--text);
+  color: var(--slab);
+  content: attr(data-tooltip) / "";
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+}
+
+[data-disabled-tooltip]:is(:disabled, :has(:disabled))::before {
+  content: attr(data-disabled-tooltip) / "";
+}
+
+/* The arrow would point past hosts at the edge of the window. */
+[data-tooltip]::after {
+  content: none;
+}
+
+[data-tooltip]:is(:hover, :focus-visible, :has(:focus-visible))::before,
+.field:has(> :focus-visible) [data-tooltip]::before {
+  display: block;
+  opacity: 1;
+  animation: none;
+  transform: none;
+  transition: opacity 0.12s 0.25s;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+[data-tooltips="off"] [data-tooltip]::before {
+  display: none !important;
+}
+
+/* A tap would leave them open over the controls. */
+@media (hover: none) {
+  :is(button, label, a)[data-tooltip]:not(:disabled, :has(:disabled))::before {
+    display: none;
+  }
+}
+
+@supports (position-area: top) {
+  [data-tooltip]::before {
+    position: fixed;
+    inset: auto;
+    margin: 0.375rem 0.5rem;
+    position-anchor: --host;
+    position-area: top span-all;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* Dropdowns. Closed they are plain fields; open they are boards of tiles. */
+select {
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  padding: 0 2rem 0 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--recess)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%237d878b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")
+    no-repeat right 0.75rem center / 0.75rem auto;
+  box-shadow: none;
+  color: var(--text);
+  font: 500 1rem / 1.2 var(--font);
+  cursor: pointer;
+  appearance: none;
+}
+
+select:hover {
+  border-color: var(--text);
+}
+
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select::picker-icon,
+  option::checkmark {
+    display: none;
+  }
+
+  /* The button inside only carries the chosen option; the select itself is the control. */
+  select > button {
+    display: contents;
+    color: inherit;
+    font: inherit;
+  }
+
+  selectedcontent {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  ::picker(select) {
+    max-height: min(34rem, 80svh);
+    margin-block: 0.375rem;
+    padding: 0.5rem;
+    border: 1px solid var(--edge);
+    border-radius: calc(var(--radius) + 0.375rem);
+    background: var(--slab);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.28);
+    color: var(--text);
+    scrollbar-width: thin;
+  }
+
+  option {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 2.375rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+
+  option:is(:hover, :focus-visible) {
+    outline: none;
+    background: var(--raised);
+  }
+
+  option:checked {
+    background: var(--glaze);
+    color: #fff;
+  }
+
+  option:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+  }
+
+  #shape:open::picker(select) {
+    display: grid;
+    grid-template-columns: repeat(4, 5rem);
+    gap: 3px;
+  }
+
+  #shape option {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 5rem;
+    padding: 0.375rem 0.125rem;
+    font-size: 0.8125rem;
+    line-height: 1.1;
+    text-align: center;
+  }
+
+  #shape option:not(:hover, :checked) {
+    background: var(--recess);
+  }
+
+  #shape option:last-child {
+    grid-column: span 3;
+  }
+
+  #shape option .silhouette {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .swatched::picker(select) {
+    width: min(41rem, 100vw - 1.5rem);
+  }
+
+  /* Floats, because the label of a group cannot span the columns of a grid. */
+  .swatched optgroup {
+    display: flow-root;
+    padding: 0;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .swatched optgroup option {
+    float: left;
+    width: 25%;
+    color: var(--text);
+  }
+
+  .swatched optgroup option:checked {
+    color: #fff;
+  }
+
+  #color-set:open::picker(select) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.25rem;
+  }
+
+  .swatched option {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: start;
+    gap: 0.25rem;
+    padding: 0.375rem;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  /* The strip above shows the colors of the chosen palette. */
+  .swatched selectedcontent .swatches {
+    display: none;
+  }
+}
+
+.swatches,
+.strip {
+  display: flex;
+  gap: 2px;
+}
+
+.strip:empty {
+  display: none;
+}
+
+.swatches {
+  order: -1;
+  height: 1.75rem;
+}
+
+.swatches i,
+.strip i {
+  flex: 1;
+  border-radius: 2px;
+}
+
+.strip {
+  gap: 3px;
+  height: 2.75rem;
+}
+
+.strip i {
+  border-radius: 3px;
+  box-shadow: var(--gloss);
+  transition: background-color 0.3s;
+}
+
+.palette {
+  display: grid;
+  gap: 0.375rem;
+}
+
+/* Pictures in the menus. */
+.silhouette,
+.chip,
+.level {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.silhouette {
+  background: currentColor;
+  mask: var(--image, linear-gradient(#000, #000)) center / contain no-repeat;
+}
+
+.silhouette.own {
+  --image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' d='M12 16V3M6.5 8.5 12 3l5.5 5.5M3 16v5h18v-5'/%3E%3C/svg%3E");
+}
+
+.chip {
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+
+.chip.lightest {
+  background: linear-gradient(135deg, #fff 50%, var(--encode-seed) 50%);
+}
+
+.chip.custom {
+  background: conic-gradient(#d33, #db3, #3a5, #3ad, #63c, #d33);
+}
+
+.chip.transparent,
+#stage canvas {
+  --check: light-dark(#d4d9da, #3a4144);
+  background: repeating-conic-gradient(var(--check) 0 25%, var(--slab) 0 50%) 0 0 / 0.75rem 0.75rem;
+}
+
+.level {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.level i {
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+.level .on {
+  background: currentColor;
+}
+
+.chooser .button {
+  width: 100%;
+  margin: 0.375rem 0 0;
+}
+
+.file-name {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.custom-colors {
+  display: grid;
+  margin: 0;
+  grid-template-columns: repeat(auto-fill, minmax(2.625rem, 1fr));
+  gap: 3px;
+}
+
+.custom-colors button {
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+input[type="color"] {
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+  appearance: none;
+}
+
+#background-color,
+#outline-color {
+  margin-top: 0.375rem;
+}
+
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input[type="color"]::-webkit-color-swatch {
+  border: 0;
+}
+
+input[type="color"]::-moz-color-swatch {
+  border: 0;
+}
+
+/* JavaScript sets --fill. */
+input[type="range"] {
+  --thumb: 1.25rem;
+  --course: linear-gradient(
+    to right,
+    var(--glaze) calc(var(--thumb) / 2 + var(--fill, 0) * (100% - var(--thumb))),
+    var(--raised) 0
+  );
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.5rem;
+  border-radius: 3px;
+  background: var(--course);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 0.5rem;
+  border-radius: 3px;
+  background: var(--course);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: 1.75rem;
+  margin-top: -0.625rem;
+  border: 2px solid var(--slab);
+  border-radius: var(--radius);
+  background: var(--glaze);
+  appearance: none;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: calc(var(--thumb) - 4px);
+  height: calc(1.75rem - 4px);
+  border: 2px solid var(--slab);
+  border-radius: var(--radius);
+  background: var(--glaze);
+}
+
+/* ========================================
+   Settings
+   ======================================== */
+.settings {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings::details-content {
+  display: flex;
+  flex-direction: column;
+  grid-area: settings;
+  gap: var(--joint);
+}
+
+.settings form {
+  display: contents;
+}
+
+.settings summary {
+  display: none;
+  color: var(--glaze-text);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.875rem 0.75rem;
+}
+
+/* Two menus side by side would cut off their labels. */
+@media (width < 24rem) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fields:last-child {
+  flex: 1;
+  align-content: start;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.field {
+  min-width: 0;
+}
+
+.field > label {
+  display: flex;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.field output {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ========================================
+   The code
+   ======================================== */
+.result {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  grid-area: result;
+  align-self: start;
+  height: calc(100svh - var(--masthead));
+  min-height: 30rem;
+  gap: var(--joint);
+}
+
+/* The image lies on the slab with all of its margin, exactly as it is saved. */
+#stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--recess);
+  container-type: size;
+  white-space: normal;
+}
+
+#stage canvas {
+  display: block;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+}
+
+#stage p {
+  max-width: 26rem;
+}
+
+/* Blades puts a spinner into busy elements, which would flicker with every key. Here only changes
+   that take long are announced. */
+#stage::before {
+  content: none;
+}
+
+#stage::after {
+  content: "Drawing\2026";
+  position: absolute;
+  inset: 0;
+  place-self: center;
+  width: max-content;
+  height: max-content;
+  padding: 0.375rem 0.875rem;
+  border-radius: var(--radius);
+  background: var(--slab);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#stage.is-slow:has(canvas:not([hidden]))::after {
+  opacity: 1;
+  transition: opacity 0.15s;
+}
+
+#stage.is-slow canvas {
+  opacity: 0.35;
+  transition: opacity 0.15s;
+}
+
+#enlarge {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  background: var(--slab);
+}
+
+.poster {
+  display: none;
+  background: #fff;
+}
+
+.poster[open] {
+  display: grid;
+  place-items: center;
+}
+
+.poster img {
+  width: min(100vw, 100svh);
+  height: min(100vw, 100svh);
+  image-rendering: pixelated;
+}
+
+.poster form {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  margin: 0;
+}
+
+/* What was made, and the ways to take it along, as one course of the wall. */
+figcaption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--joint);
+  padding: 0;
+  color: var(--text);
+}
+
+.stats {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+figcaption .stats {
+  min-height: 3.75rem;
+  padding-block: 0.5rem;
+}
+
+.downloads {
+  display: flex;
+  box-shadow: none;
+  gap: var(--joint);
+  width: auto;
+  margin: 0;
+}
+
+.downloads button {
+  flex: none;
+  flex-direction: column;
+  gap: 0.125rem;
+  width: 4rem;
+  height: 100%;
+  padding: 0.25rem;
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+}
+
+.downloads svg,
+#enlarge svg,
+#use-camera svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ========================================
+   Decode
+   ======================================== */
+
+/* An empty bed of five by five tiles, in which the button fills three. */
+.drop {
+  --bed: var(--raised);
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+  margin: 0 0 0.625rem;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background:
+    linear-gradient(to right, var(--slab) 3px, transparent 0) -1.5px 0 / 20% 100%,
+    linear-gradient(var(--slab) 3px, transparent 0) 0 -1.5px / 100% 20%,
+    var(--bed);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.drop.is-target {
+  --bed: color-mix(in oklab, var(--glaze) 55%, var(--raised));
+}
+
+/* Blades takes them for a floating label. */
+.drop > span {
+  opacity: 1;
+}
+
+.drop > :is(.photo, .hint) {
+  padding: 0;
+  transition: none;
+}
+
+.drop > .button {
+  position: absolute;
+  inset: calc(40% + 1.5px) calc(20% + 1.5px);
+  font-size: 1rem;
+}
+
+.drop > .hint {
+  position: absolute;
+  inset: 60% 0 20%;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.drop:has(.photo:not([hidden])) {
+  gap: 0.625rem;
+  justify-items: center;
+  aspect-ratio: auto;
+  padding: 0.625rem;
+  background: var(--recess);
+}
+
+.drop:has(.photo:not([hidden])) > .button {
+  position: static;
+  width: 100%;
+}
+
+.drop:has(.photo:not([hidden])) > .hint {
+  display: none;
+}
+
+.sources {
+  display: grid;
+  gap: 0.5rem;
+}
+
+#use-camera {
+  gap: 0.5rem;
+}
+
+.scanner {
+  margin-bottom: 0.625rem;
+}
+
+.scanner video {
+  display: block;
+  width: 100%;
+  max-height: min(24rem, 100svh - 8rem);
+  border-radius: var(--radius);
+  background: var(--recess);
+  object-fit: contain;
+}
+
+.scanner .mirrored {
+  scale: -1 1;
+}
+
+.scanner .hint {
+  margin: 0.375rem 0 0;
+  color: var(--text);
+  font-weight: 500;
+  text-align: center;
+}
+
+/* As large as the image, so that the outlines of the codes lie where they should. JavaScript sets
+   the width of the image and its ratio to the height. */
+.photo {
+  position: relative;
+  inset: auto;
+  display: grid;
+  width: min(100%, 24rem * var(--ratio, 1), var(--width, 100%));
+  height: fit-content;
+}
+
+.photo > * {
+  grid-area: 1 / 1;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+}
+
+.photo svg {
+  width: 100%;
+  height: 100%;
+}
+
+.photo polygon {
+  fill: none;
+  stroke: var(--mark);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.photo :is(.read, .unreadable) {
+  --mark: var(--glaze);
+}
+
+.photo .unreadable {
+  --mark: #b3261e;
+  stroke-dasharray: 8 6;
+}
+
+.photo .number {
+  position: absolute;
+  min-width: 1.875rem;
+  padding: 0 0.375rem;
+  border: 2px solid #fff;
+  border-radius: var(--radius);
+  background: var(--mark);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.625rem;
+  text-align: center;
+  translate: -50% -50%;
+}
+
+.readout :is(.stats, .error):not(:empty) {
+  margin-bottom: 0.625rem;
+}
+
+.readout .error span {
+  display: block;
+}
+
+.readout .error span + span {
+  margin-top: 0.5rem;
+}
+
+.text + .text {
+  margin-top: 1.25rem;
+}
+
+.text > .hint {
+  margin-bottom: 0.375rem;
+}
+
+.text h3 {
+  margin-bottom: 0.375rem;
+  color: var(--glaze-text);
+  font: 700 1rem / 1.4 var(--font);
+}
+
+/* Room for its longest text, which would otherwise push the button below it off the screen. */
+#scan-hint {
+  min-height: 3em;
+}
+
+/* Characters around a link that change the direction of the text must not turn it around. */
+.text a {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.text a:not(.button) {
+  color: var(--glaze-text);
+}
+
+/* It comes first, because a long address could push it out of sight. */
+.text a[data-site]::before {
+  content: "(opens " attr(data-site) ") ";
+  font-weight: 700;
+}
+
+/* The end of a long host says whose site it is, so nothing may be cut off. */
+.row > a.button {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.text .button {
+  background: var(--glaze);
+  color: #fff;
+  text-decoration: none;
+}
+
+.text .button:hover {
+  background: var(--glaze-hover);
+}
+
+.text pre {
+  max-height: 24rem;
+  margin: 0 0 0.5rem;
+  padding: 0.625rem 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--recess);
+  color: var(--text);
+  font: 400 1rem / 1.4 var(--font);
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  white-space: pre-wrap;
+}
+
+/* ========================================
+   Stress test
+   ======================================== */
+.stress h3 {
+  margin-bottom: 0.25rem;
+  color: var(--glaze-text);
+  font: 700 1.125rem / 1.4 var(--font);
+}
+
+.stress .choices {
+  margin-block: 0.75rem 0.5rem;
+}
+
+#run-trials {
+  width: 100%;
+}
+
+#trial-stats:not(:empty) {
+  margin: 0.875rem 0 0;
+}
+
+#trial-stats span:first-child {
+  font-weight: 600;
+}
+
+.trials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  gap: 0.75rem 0.375rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trials:empty {
+  display: none;
+}
+
+.trials li {
+  margin: 0;
+  list-style: none;
+}
+
+.trials button {
+  flex-direction: column;
+  align-items: start;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.trials button:hover:not(:disabled) {
+  background: none;
+}
+
+.trials img {
+  aspect-ratio: 1;
+  width: 100%;
+  margin-bottom: 0.25rem;
+  border-radius: var(--radius);
+  background: var(--raised);
+  object-fit: cover;
+  /* Safari does not repaint enough to show an outline that appears only on hover. */
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+}
+
+.trials button:hover:not(:disabled) img {
+  outline-color: var(--glaze);
+}
+
+.trials .verdict + span {
+  color: var(--alarm);
+  font-size: 0.8125rem;
+}
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.verdict.passed {
+  color: light-dark(#1a6b3c, #86dba6);
+}
+
+.verdict.failed {
+  color: var(--alarm);
+}
+
+.verdict svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+.trial article {
+  width: min(42rem, 100%);
+  max-width: none;
+  margin: auto;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--slab);
+}
+
+.trial .photo {
+  width: min(100%, 70svh * var(--ratio));
+  margin-inline: auto;
+}
+
+.trial .photo img {
+  border-radius: var(--radius);
+}
+
+.trial .photo polygon {
+  stroke-width: 2px;
+}
+
+/* The glaze can be as red as the marks of codes that were not read. */
+.trial .photo .read {
+  --mark: #1a6b3c;
+}
+
+.trial .photo .number {
+  min-width: 1.25rem;
+  padding: 0 0.1875rem;
+  border-width: 1px;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.trial header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0.75rem 0 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.trial h3 {
+  margin: 0;
+  font: 700 1.25rem / 1.4 var(--font);
+}
+
+.trial p {
+  margin: 0 0 0.25rem;
+}
+
+.trial form {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0.5rem 0 0;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 2rem;
+  padding: 0.75rem 1rem;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+/* ========================================
+   Narrower screens
+   ======================================== */
+@media (width < 78rem) {
+  .wall {
+    grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+  }
+
+  .encode {
+    grid-template: "source" "result" "settings" 1fr / minmax(0, 1fr);
+  }
+
+  .result {
+    position: static;
+    height: min(80svh, 46rem);
+  }
+}
+
+/* Encode above Decode. Each is one row from what goes in to what comes out, so that both fit on
+   the first screen of a phone. */
+@media (width < 48rem) {
+  .masthead {
+    --masthead: 2.875rem;
+    padding: 0 0.25rem 0 0.75rem;
+  }
+
+  .name {
+    font-size: 1rem;
+  }
+
+  .name span {
+    width: 1.625rem;
+    height: 1.625rem;
+  }
+
+  #room {
+    font-size: 0.75rem;
+  }
+
+  /* Phones cannot drop or paste files. */
+  .drop > .hint {
+    display: none;
+  }
+
+  .slab {
+    padding: 0.625rem 0.75rem;
+  }
+
+  .wall {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .head {
+    margin-bottom: 0.5rem;
+  }
+
+  .head h2 {
+    font-size: 1.375rem;
+  }
+
+  .head p {
+    font-size: 0.875rem;
+  }
+
+  #square-style span {
+    font-size: 0.8125rem;
+  }
+
+  .encode {
+    grid-template: "source code" "caption caption" "summary summary" "settings settings" /
+      minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .encode .source {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .encode .source > label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .encode .source .button {
+    width: 100%;
+    margin: 0;
+  }
+
+  textarea {
+    flex: 1;
+    min-height: 5rem;
+    margin-bottom: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    line-height: 1.3;
+    contain: size;
+    resize: none;
+  }
+
+  .result {
+    display: contents;
+  }
+
+  #stage {
+    grid-area: code;
+    width: 100%;
+    min-height: 0;
+    padding: 0.375rem;
+  }
+
+  #stage p {
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  figcaption {
+    grid-area: caption;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  figcaption .stats {
+    min-height: 0;
+    font-size: 0.8125rem;
+  }
+
+  .downloads {
+    flex-wrap: wrap;
+  }
+
+  .downloads button {
+    flex: 1;
+    flex-direction: row;
+    gap: 0.375rem;
+    width: auto;
+    min-height: 2.75rem;
+  }
+
+  .settings summary {
+    display: block;
+    grid-area: summary;
+    padding-block: 0.75rem;
+  }
+
+
+  .drop {
+    aspect-ratio: 5;
+    margin-bottom: 0.5rem;
+    background-size:
+      20% 100%,
+      100% 100%,
+      auto;
+  }
+
+  .drop > .button {
+    inset: 1.5px calc(20% + 1.5px);
+  }
+
+  .sources {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .sources button {
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
+  }
+}
+
+/* The code stays in view while its settings change, if that leaves room for them. */
+@media (width < 48rem) and (height >= 36rem) {
+  .encode:has(.settings[open]) #stage {
+    position: sticky;
+    top: var(--joint);
+    z-index: 1;
+    align-self: start;
+    aspect-ratio: 1;
+  }
+
+  /* Settings that get the focus stop below it. */
+  :root:has(.settings[open]) {
+    scroll-padding-top: calc(50vw + 1rem);
+  }
+}
+
+/* High contrast takes away all backgrounds, so borders and system colors do their work. */
+@media (forced-colors: active) {
+  button,
+  .button,
+  .choices span,
+  .slab,
+  .drop,
+  .photo .number,
+  .chip,
+  #stage {
+    border: 1px solid ButtonBorder;
+  }
+
+  select > button {
+    border: 0;
+  }
+
+  .choices :disabled + span {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  .choices :checked + span,
+  .choices label:hover :checked + span,
+  option:checked {
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: none;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .name span,
+  .strip i,
+  .swatches i,
+  .chip,
+  input[type="color"],
+  .photo polygon,
+  .photo .number {
+    forced-color-adjust: none;
+  }
+
+  #room-bar,
+  .silhouette,
+  .level .on {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  #room-bar {
+    background:
+      linear-gradient(CanvasText 0 0) 0 / calc(var(--share) * 100%) no-repeat,
+      GrayText;
+  }
+
+  input[type="range"] {
+    --course: CanvasText;
+    --glaze: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  :root {
+    transition: none !important;
+  }
+}
