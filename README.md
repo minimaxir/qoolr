@@ -217,21 +217,19 @@ The message is compressed with a [context-mixing model](https://en.wikipedia.org
 
 A code is a grid of colored squares. By default, `qoolr` picks the smallest code that fits the message with at least 50% of the code spent on error correction, and any space left over becomes more error correction. `--error-correction` changes that minimum to about a tenth (`low`), a third (`medium`), or two thirds (`extreme`).
 
-This is how many bytes fit after compression with 8 colors:
+This is how many bytes fit after compression with 8 colors and the default High error correction, next to a QR code of about the same width and a similar level of error correction (Q):
 
-| Squares per side |     Low | Medium | High (default) | Extreme |
-| ---------------: | ------: | -----: | -------------: | ------: |
-|               22 |      97 |     71 |             52 |      33 |
-|               28 |     183 |    135 |            100 |      65 |
-|               34 |     296 |    219 |            163 |     107 |
-|               40 |     468 |    347 |            259 |     171 |
-|               58 |   1,010 |    751 |            562 |     373 |
-|               76 |   1,752 |  1,303 |            976 |     649 |
-|              112 |   3,832 |  2,851 |          2,137 |   1,423 |
-|              148 |   6,724 |  5,003 |          3,751 |   2,499 |
-|              220 |  14,921 | 11,103 |          8,326 |   5,549 |
-|              292 |  26,332 | 19,595 |         14,695 |   9,795 |
-|              580 | 104,167 | 77,519 |         58,138 |  38,757 |
+| Squares per side | `qoolr` bytes | QR code bytes | Ratio |
+| ---------------: | ------------: | ------------: | ----: |
+|               22 |            52 |            11 |  4.7x |
+|               40 |           259 |            74 |  3.5x |
+|               58 |           562 |           151 |  3.7x |
+|               76 |           976 |           292 |  3.3x |
+|              112 |         2,137 |           661 |  3.2x |
+|              148 |         3,751 |         1,168 |  3.2x |
+|    580 (largest) |        58,138 |           n/a |   n/a |
+
+The largest QR code is 177 squares wide and holds 1,663 bytes at that level. QR codes have no general compression, so the gap is wider for text: at least 10x for English prose.
 
 Compared to a default palette of 8 colors, 4 colors hold about 2/3 as much, 2 colors hold 1/3 or less, and 16 colors hold 4/3 as much but need a sharp photo. `qoolr capacity --palette viridis4` prints every size for a palette.
 
