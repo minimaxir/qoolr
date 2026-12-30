@@ -1,28 +1,30 @@
 # qoolr compared with QR codes
 
+> _**Disclosure: Most of this was written by Claude Opus 5.6, with cleanup for readability/deClauding.**
+
 At the size of a postage stamp, an 8-color `qoolr` code holds about 3 times as many bytes as a QR code: between 2.8 and 3.6 times in simulated photos. The largest 8-color code holds 104,167 bytes, 35 times the 2,953 bytes of the largest QR code, but most of that comes from allowing a much bigger grid.
 
-Those numbers are for data that can't be compressed. `qoolr` compresses text before storing it, which widens the gap: in the same photos, a stamp-sized code holds 10 to 16 times as much English prose as a QR code, or 3.8 to 4.9 times as much if the text is compressed with Brotli before it goes into the QR code.
+`qoolr` compresses text before storing it, which widens the gap: in the same photos, a stamp-sized code holds 10 to 16 times as much English prose as a QR code, or 3.8 to 4.9 times as much if the text is compressed with Brotli before it goes into the QR code.
 
 Small codes keep that lead: the smallest `qoolr` code is 22 squares wide, one more than the smallest QR code, and holds 5 times as many bytes. For a short link, a QR code is still the better choice, because phone cameras can already read it.
 
-Two terms are used throughout. A *square* is one cell of the grid, which the QR standard calls a module. A *tile* is the block of squares between four position markers, and it is 18 squares wide in all but the smallest codes.
+Two terms are used throughout: A _square_ is one cell of the grid, which the QR standard calls a module. A _tile_ is the block of squares between four position markers, and it is 18 squares wide in all but the smallest codes.
 
 ## Capacity at everyday sizes
 
 These pairs have nearly the same width and similar error correction (`medium` for `qoolr`, level M for QR codes). The printed width assumes 4 printer dots per square at 600 dpi, which is the smallest size that the README recommends for `qoolr`:
 
 | Printed width | qoolr squares | qoolr bytes, 8 colors | QR squares | QR bytes | Ratio |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 3.7 mm | 22 | 71 | 21 | 14 | 5.1 |
-| 4.7 mm | 28 | 135 | 29 | 42 | 3.2 |
-| 5.8 mm | 34 | 219 | 33 | 62 | 3.5 |
-| 6.8 mm | 40 | 347 | 41 | 106 | 3.3 |
-| 10 mm | 58 | 751 | 57 | 213 | 3.5 |
-| 13 mm | 76 | 1,303 | 77 | 412 | 3.2 |
-| 16 mm | 94 | 2,003 | 93 | 624 | 3.2 |
-| 19 mm | 112 | 2,851 | 113 | 911 | 3.1 |
-| 25 mm | 148 | 5,003 | 149 | 1,628 | 3.1 |
+| ------------: | ------------: | --------------------: | ---------: | -------: | ----: |
+|        3.7 mm |            22 |                    71 |         21 |       14 |   5.1 |
+|        4.7 mm |            28 |                   135 |         29 |       42 |   3.2 |
+|        5.8 mm |            34 |                   219 |         33 |       62 |   3.5 |
+|        6.8 mm |            40 |                   347 |         41 |      106 |   3.3 |
+|         10 mm |            58 |                   751 |         57 |      213 |   3.5 |
+|         13 mm |            76 |                 1,303 |         77 |      412 |   3.2 |
+|         16 mm |            94 |                 2,003 |         93 |      624 |   3.2 |
+|         19 mm |           112 |                 2,851 |        113 |      911 |   3.1 |
+|         25 mm |           148 |                 5,003 |        149 |    1,628 |   3.1 |
 
 With 4 colors, the smallest code still holds 3.1 times as much as the QR code, and the others hold 2.1 to 2.3 times as much.
 
@@ -30,14 +32,14 @@ That table assumes that every square can be read. In a photo of a small code, th
 
 All sizes are in bytes, and both ratios compare with the sharpened QR column:
 
-| Width | Photo | QR code | QR code, sharpened | qoolr, 8 colors | Ratio | qoolr, 4-color gradient | Ratio |
-| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 150 px | Ordinary | 321 | 520 | 1,752 | 3.4 | 1,332 | 2.6 |
-| 150 px | Poor | 154 | 321 | 892 | 2.8 | 656 | 2.0 |
-| 200 px | Ordinary | 586 | 1,003 | 3,386 | 3.4 | 2,374 | 2.4 |
-| 200 px | Poor | 321 | 586 | 1,752 | 3.0 | 1,332 | 2.3 |
-| 270 px | Ordinary | 1,091 | 1,732 | 6,254 | 3.6 | 4,593 | 2.7 |
-| 270 px | Poor | 644 | 1,091 | 3,297 | 3.0 | 2,407 | 2.2 |
+|  Width | Photo    | QR code | QR code, sharpened | qoolr, 8 colors | Ratio | qoolr, 4-color gradient | Ratio |
+| -----: | -------- | ------: | -----------------: | --------------: | ----: | ----------------------: | ----: |
+| 150 px | Ordinary |     321 |                520 |           1,752 |   3.4 |                   1,332 |   2.6 |
+| 150 px | Poor     |     154 |                321 |             892 |   2.8 |                     656 |   2.0 |
+| 200 px | Ordinary |     586 |              1,003 |           3,386 |   3.4 |                   2,374 |   2.4 |
+| 200 px | Poor     |     321 |                586 |           1,752 |   3.0 |                   1,332 |   2.3 |
+| 270 px | Ordinary |   1,091 |              1,732 |           6,254 |   3.6 |                   4,593 |   2.7 |
+| 270 px | Poor     |     644 |              1,091 |           3,297 |   3.0 |                   2,407 |   2.2 |
 
 The first QR column is what the ZXing-C++ 3.2.2 reader manages with the photo at its original size or enlarged up to 4 times. For the second one, it also got 32 sharpened versions of the photo, and one success was enough. `qoolr` undoes blur as part of decoding, so the second column is the fairer comparison. Against the first, the 8-color codes hold 5.1 to 5.8 times as much.
 
@@ -51,16 +53,16 @@ The photos were made with the [camera simulator](tests/support/camera.rs) of thi
 
 A code that is 270 pixels wide in an ordinary photo stores 6,254 bytes with `qoolr` and 1,732 with a sharpened QR code. This table shows how much original content those bytes can represent:
 
-| Content, in bytes | QR code | QR code, Brotli | QR code, qoolr's compressor | qoolr | Ratio to plain QR | Ratio to Brotli |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| English prose | 1,732 | 5,598 | 6,812 | 27,525 | 15.9 | 4.9 |
-| Rust source code | 1,732 | 6,417 | 9,788 | 41,452 | 23.9 | 6.5 |
-| CSV list of cities | 1,732 | 3,585 | 4,758 | 19,148 | 11.1 | 5.3 |
-| JPEG photo | 1,732 | 1,732 | 1,751 | 6,410 | 3.7 | 3.7 |
+| Content, in bytes  | QR code | QR code, Brotli | QR code, qoolr's compressor |  qoolr | Ratio to plain QR | Ratio to Brotli |
+| ------------------ | ------: | --------------: | --------------------------: | -----: | ----------------: | --------------: |
+| English prose      |   1,732 |           5,598 |                       6,812 | 27,525 |              15.9 |             4.9 |
+| Rust source code   |   1,732 |           6,417 |                       9,788 | 41,452 |              23.9 |             6.5 |
+| CSV list of cities |   1,732 |           3,585 |                       4,758 | 19,148 |              11.1 |             5.3 |
+| JPEG photo         |   1,732 |           1,732 |                       1,751 |  6,410 |               3.7 |             3.7 |
 
 The QR standard has no general compression, so the Brotli column needs an app that unpacks the result, and an ordinary scanner would show gibberish. The third column goes one step further and puts the output of `qoolr`'s compressor into a QR code. Against that, `qoolr` holds 3.7 to 4.2 times as much. The code itself accounts for 3.6 of that, as with random bytes. The rest comes mostly from longer texts compressing better.
 
-Every number is the median of six excerpts, and none of the content comes from this repo: the prose is from *The Rust Programming Language*, the source code from six published crates, and the CSV file and the photo from the test data of two others. Brotli ran at its highest quality. The `qoolr` codes were decoded again from clean images, and all excerpts came back intact.
+Every number is the median of six excerpts, and none of the content comes from this repo: the prose is from _The Rust Programming Language_, the source code from six published crates, and the CSV file and the photo from the test data of two others. Brotli ran at its highest quality. The `qoolr` codes were decoded again from clean images, and all excerpts came back intact.
 
 For prose, the lead is smallest at 150 pixels in a poor photo. `qoolr` then holds 3,228 bytes, 10.1 times as much as a plain QR code and 3.8 times as much as one with Brotli.
 
@@ -68,13 +70,13 @@ The largest 8-color code holds 557,242 bytes of the same prose. The largest QR c
 
 On its own, the compressor beats Brotli by the most on short messages, because its model has already been trained on a [built-in sample](#compression) of links, contacts, and notes. In the table above, it fits at most 1.5 times as much into a QR code as Brotli does. For the short messages below, Brotli's output is 2.2 to 4.2 times as long. The sizes are averages over six examples each, most of them made up:
 
-| Message | Original bytes | Brotli | qoolr's compressor |
-| --- | ---: | ---: | ---: |
-| Link | 46 | 46 | 15 |
-| Wi-Fi login | 41 | 45 | 16 |
-| Contact (vCard) | 111 | 102 | 28 |
-| Calendar event | 158 | 114 | 27 |
-| Two or three sentences | 130 | 88 | 40 |
+| Message                | Original bytes | Brotli | qoolr's compressor |
+| ---------------------- | -------------: | -----: | -----------------: |
+| Link                   |             46 |     46 |                 15 |
+| Wi-Fi login            |             41 |     45 |                 16 |
+| Contact (vCard)        |            111 |    102 |                 28 |
+| Calendar event         |            158 |    114 |                 27 |
+| Two or three sentences |            130 |     88 |                 40 |
 
 All five fit into the smallest `qoolr` code after compression, which has room for 52 bytes with the default error correction. A QR code would shrink as well: with 12 bytes in place of 37, the link in the [section on short messages](#short-messages) would need 21 squares and not 29.
 
@@ -82,11 +84,11 @@ All five fit into the smallest `qoolr` code after compression, which has room fo
 
 A version 40 QR code, the largest, is [177 squares wide](https://www.qrcode.com/en/about/version.html). The largest `qoolr` code is 580 squares wide. Three factors multiply to 35:
 
-| Factor | QR code (version 40-L) | qoolr (580 squares wide, 8 colors, `low`) | Ratio |
-| --- | ---: | ---: | ---: |
-| Squares | 31,329 | 336,400 | 10.74 |
-| Stored bits per square, error correction included | 0.946 | 2.765 | 2.92 |
-| Share of those bits left for data | 79.8% | 89.6% | 1.12 |
+| Factor                                            | QR code (version 40-L) | qoolr (580 squares wide, 8 colors, `low`) | Ratio |
+| ------------------------------------------------- | ---------------------: | ----------------------------------------: | ----: |
+| Squares                                           |                 31,329 |                                   336,400 | 10.74 |
+| Stored bits per square, error correction included |                  0.946 |                                     2.765 |  2.92 |
+| Share of those bits left for data                 |                  79.8% |                                     89.6% |  1.12 |
 
 The first factor has a price in camera pixels. A full `qoolr` code needs about 2 of them per square, so the largest code has to span about 1,160 pixels of the photo. In print, at the recommended 4 printer dots per square, it is 98 mm wide at 600 dpi.
 
@@ -99,15 +101,15 @@ The closest match to version 40 is a `qoolr` code that is 166 squares wide, whic
 Both formats have four levels of error correction. This table pairs the most similar ones:
 
 | QR level | Error correction | Bytes | qoolr level | Error correction | 2 colors | 4 colors | 8 colors | 16 colors |
-| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| L | 20% | 2,953 | `low` | 10% | 2,816 | 5,644 | 8,471 | 11,298 |
-| M | 37% | 2,331 | `medium` | 33% | 2,095 | 4,199 | 6,303 | 8,407 |
-| Q | 55% | 1,663 | `high` | 50% | 1,570 | 3,148 | 4,726 | 6,304 |
-| H | 66% | 1,273 | `extreme` | 67% | 1,045 | 2,097 | 3,149 | 4,201 |
+| -------- | ---------------: | ----: | ----------- | ---------------: | -------: | -------: | -------: | --------: |
+| L        |              20% | 2,953 | `low`       |              10% |    2,816 |    5,644 |    8,471 |    11,298 |
+| M        |              37% | 2,331 | `medium`    |              33% |    2,095 |    4,199 |    6,303 |     8,407 |
+| Q        |              55% | 1,663 | `high`      |              50% |    1,570 |    3,148 |    4,726 |     6,304 |
+| H        |              66% | 1,273 | `extreme`   |              67% |    1,045 |    2,097 |    3,149 |     4,201 |
 
 QR capacities are for [byte mode](https://www.thonky.com/qr-code-tutorial/character-capacities), and their share of error correction follows from the [codeword counts](https://www.thonky.com/qr-code-tutorial/error-correction-table) of version 40. The `qoolr` numbers are the output of `qoolr capacity` for `viridis2`, `viridis4`, `rgb8`, and `rgb16`.
 
-In this table, color accounts for the whole gain. With two colors, a code of this size stores 0.91 bits per square, a little below the 0.95 of a QR code, because 8% of its squares are position markers and reference colors. Every doubling of the number of colors adds about as much again.
+Color accounts for the whole gain. With two colors, a code of this size stores 0.91 bits per square, a little below the 0.95 of a QR code, because 8% of its squares are position markers and reference colors. Every doubling of the number of colors adds about as much again.
 
 Those extra bits are only available if the camera can tell the colors apart. 16 colors work at every size but need a sharp photo. For the same message, they make a code with fewer squares, but each square has to be so much larger that the code usually needs more camera pixels than one with 8 colors. In poor photos, 4 colors work better than 8 when they come from a gradient such as `viridis`.
 
@@ -115,11 +117,11 @@ Those extra bits are only available if the camera can tell the colors apart. 16 
 
 The smallest `qoolr` code is 22 squares wide, and QR codes start at 21. Compression decides which one ends up smaller:
 
-| Message | Bytes | QR code | qoolr (default settings, no file name) |
-| --- | ---: | --- | --- |
-| `https://github.com/minimaxir/byteseek` | 37 | 29 squares wide at level M | 22 squares wide, 82% error correction |
-| This repo's [license](LICENSE) | 1,066 | 109 squares wide at level L | 58 squares wide, 65% error correction |
-| This repo's [README](README.md) | 19,361 | At least 7 version 40 codes | 184 squares wide, 54% error correction |
+| Message                                 |  Bytes | QR code                     | qoolr (default settings, no file name) |
+| --------------------------------------- | -----: | --------------------------- | -------------------------------------- |
+| `https://github.com/minimaxir/byteseek` |     37 | 29 squares wide at level M  | 22 squares wide, 82% error correction  |
+| This repo's [license](LICENSE)          |  1,066 | 109 squares wide at level L | 58 squares wide, 65% error correction  |
+| This repo's [README](README.md)         | 19,361 | At least 7 version 40 codes | 184 squares wide, 54% error correction |
 
 With the default error correction, the smallest code has room for 52 bytes after compression, about as many as a QR code that is 29 squares wide at level L (53). A code this small has only nine position markers and little error correction to spare. If it may get damaged, a larger size (`--side 58`) stores the same link with 98% error correction.
 
@@ -127,18 +129,18 @@ The license and the README fit because `qoolr` compresses them first, to 396 and
 
 ## Other differences
 
-| | QR code | qoolr |
-| --- | --- | --- |
-| Readers | Phone cameras and existing scanners | Only `qoolr` itself (CLI, Rust, Python, JavaScript, web app) |
-| Status | ISO/IEC 18004 | Version 0.1.0, and the format may still change |
-| Colors | Dark and light | 2, 4, 8, or 16, in almost any palette |
-| Widths | 21 to 177 squares, in steps of 4 | 22, 28, 34 and 40 squares, then 58 to 580 in steps of 18 |
-| Found by | Three large squares in the corners | Small markers all over the code |
-| Error correction | Reed-Solomon, in up to 81 separate blocks | One LDPC code over the entire code |
-| Share of error correction | 20% to 66% (version 40) | 10% to 98% |
-| Unused space | Filler | Extra error correction |
-| Compression | None beyond the compact modes | Context mixing with arithmetic coding |
-| File name, media type | Not part of the format | Optional |
+|                           | QR code                                   | qoolr                                                        |
+| ------------------------- | ----------------------------------------- | ------------------------------------------------------------ |
+| Readers                   | Phone cameras and existing scanners       | Only `qoolr` itself (CLI, Rust, Python, JavaScript, web app) |
+| Status                    | ISO/IEC 18004                             | Version 0.1.0, and the format may still change               |
+| Colors                    | Dark and light                            | 2, 4, 8, or 16, in almost any palette                        |
+| Widths                    | 21 to 177 squares, in steps of 4          | 22, 28, 34 and 40 squares, then 58 to 580 in steps of 18     |
+| Found by                  | Three large squares in the corners        | Small markers all over the code                              |
+| Error correction          | Reed-Solomon, in up to 81 separate blocks | One LDPC code over the entire code                           |
+| Share of error correction | 20% to 66% (version 40)                   | 10% to 98%                                                   |
+| Unused space              | Filler                                    | Extra error correction                                       |
+| Compression               | None beyond the compact modes             | Context mixing with arithmetic coding                        |
+| File name, media type     | Not part of the format                    | Optional                                                     |
 
 ## What a code contains
 
@@ -167,11 +169,11 @@ There is no length field. The tag is never zero, so the message ends just before
 
 ### The tag
 
-| Bits | Meaning |
-| --- | --- |
+| Bits   | Meaning                                                                                                                                                  |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 to 5 | 1: stored without compression. 2: compressed in blocks. 3 to 63: compressed as one piece, with the last digit of the compressed data in the value itself |
-| 6 | Always 0 |
-| 7 | The message starts with a file name or media type |
+| 6      | Always 0                                                                                                                                                 |
+| 7      | The message starts with a file name or media type                                                                                                        |
 
 Hiding the last digit in the tag saves up to a byte, which is noticeable when a whole link takes 12.
 
@@ -182,10 +184,6 @@ Messages of up to 128 KiB are compressed as one arithmetic code ([`codec.rs`](sr
 Longer messages are split into blocks of 1 MiB. Data that looks random, such as encrypted or already compressed files, is stored as it is, and so is anything that compression would make longer.
 
 The decoder has to reproduce every prediction exactly, so the model uses only integer arithmetic. Any change to the model or its sample text changes the format.
-
-### File names
-
-A file name and media type are one line of text before the content (`notes.txt`, a tab, `text/plain`, and a line feed), and they are compressed with it. The decoder rejects names that contain slashes, colons, control characters, or the invisible marks that can disguise an extension.
 
 ### From frame to colors
 
@@ -215,7 +213,7 @@ The known squares also reveal the blur. From the pilots and anchors, the decoder
 
 ### 4. Correct the errors
 
-The error correction is a low-density parity-check (LDPC) code, the family used by Wi-Fi and 5G ([`ldpc.rs`](src/ldpc.rs)). Each of its checks says that a small group of bits must have an even sum. The decoder passes probabilities back and forth between bits and checks until every check holds.
+The error correction is a low-density parity-check (LDPC) code ([`ldpc.rs`](src/ldpc.rs)). Each of its checks says that a small group of bits must have an even sum. The decoder passes probabilities back and forth between bits and checks until every check holds.
 
 Covered squares are handled separately ([`trust.rs`](src/trust.rs)). A sticker produces clear colors that happen to be wrong, and confident errors do more harm than gaps. Areas of a single color are therefore ignored, and areas that disagree with the pilots and the checks count for less. A logo is usually too small and colorful for that, but it sits in the middle or in a corner. The decoder compares the few areas it could cover and ignores the one that fits best ([`cover.rs`](src/cover.rs)).
 
@@ -237,14 +235,14 @@ QR codes can restore [about 7% to 30% of their codewords](https://en.wikipedia.o
 
 ![](docs/photos.webp)
 
-| Photo | Bits misread | Rounds |
-| --- | ---: | ---: |
-| Coffee stain | 2% | 1 |
-| Crumpled | 31% | 4 |
-| Torn | 17% | 1 |
-| Marker | 14% | 1 |
-| Bottle | 33% | 1 |
-| Shadow | 7% | 1 |
+| Photo        | Bits misread | Rounds |
+| ------------ | -----------: | -----: |
+| Coffee stain |           2% |      1 |
+| Crumpled     |          31% |      4 |
+| Torn         |          17% |      1 |
+| Marker       |          14% |      1 |
+| Bottle       |          33% |      1 |
+| Shadow       |           7% |      1 |
 
 All six returned the exact license when decoded one at a time. (Given the whole sheet as a single image, the decoder finds every code except the crumpled one, whose numbers also change with how the photo is cropped.) A single round means that the small filter from step 3 or the first use of the larger one was enough. "Misread" compares the bits before and after error correction, and about half of the bits in a missing area count as misread.
 
@@ -255,5 +253,3 @@ Cropping has a limit as well. From undistorted images of codes that are 112 squa
 All photos in this comparison are simulated, for both formats. The QR codes were tested for how much they hold, not for how well they survive stains, tears, or cropping. The scanners built into phones were not tested at all, and one that handles blur better than sharpened ZXing-C++ would raise the QR numbers.
 
 Printers and cameras reproduce color less predictably than black and white, so test a real print at its final size before relying on it.
-
-[`COOLR_SPEC.md`](COOLR_SPEC.md) describes an earlier design with Brotli compression and messages split over several codes.
