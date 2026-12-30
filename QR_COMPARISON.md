@@ -150,7 +150,7 @@ Hiding the last digit in the tag saves up to a byte, which is noticeable when a 
 
 ### Compression
 
-Messages of up to 128 KiB are compressed as one arithmetic code ([`codec.rs`](src/codec.rs)). Its probabilities come from a model ([`mixing.rs`](src/mixing.rs)) that predicts the next bit from 15 different contexts and from earlier repetitions, then weights those predictions with small networks that keep learning during the message. Before the first byte, the model has already been trained on a built-in 110 KB sample of links, contacts, notes, and data. That is why a 96-byte vCard shrinks to 19 bytes even though it is too short to contain much repetition of its own.
+Messages of up to 128 KiB are compressed as one arithmetic code ([`codec.rs`](src/codec.rs)). Its probabilities come from a model ([`mixing.rs`](src/mixing.rs)) that predicts the next bit from 15 different contexts and from earlier repetitions, then weights those predictions with small networks that keep learning during the message. Before the first byte, the model has already been trained on a built-in 110 KB sample of links, contacts, notes, and data ([`primer.txt`](src/primer.txt)). That is why a 96-byte vCard shrinks to 19 bytes even though it is too short to contain much repetition of its own.
 
 Longer messages are split into blocks of 1 MiB. Data that looks random, such as encrypted or already compressed files, is stored as it is, and so is anything that compression would make longer.
 
@@ -158,9 +158,9 @@ The decoder has to reproduce every prediction exactly, so the model uses only in
 
 ### From frame to colors
 
-The frame is extended with parity bits, which are the error correction, and the resulting bits are shuffled over the entire grid and flipped in a fixed pseudo-random pattern. Each data square takes 1 to 4 of these bits as its color index. Shuffling matters most for damage: neighboring squares hold unrelated bits, so a coffee stain weakens every part of the message slightly.
+The frame is extended with parity bits, which are the error correction, and the resulting bits are shuffled over the entire grid and flipped in a fixed pseudo-random pattern ([`layout.rs`](src/layout.rs)). Each data square takes 1 to 4 of these bits as its color index. Shuffling matters most for damage: neighboring squares hold unrelated bits, so a coffee stain weakens every part of the message slightly.
 
-With `--picture`, freely chosen filler replaces the zeros and is picked so that the squares resemble the image. The checksum then skips the filler, and a length is stored next to it.
+With `--picture`, freely chosen filler replaces the zeros and is picked so that the squares resemble the image ([`mosaic.rs`](src/mosaic.rs)). The checksum then skips the filler, and a length is stored next to it.
 
 ## How a photo is decoded
 
@@ -168,17 +168,17 @@ With `--picture`, freely chosen filler replaces the zeros and is picked so that 
 
 The decoder makes a series of half-size copies of the photo and searches the smallest first ([`detect.rs`](src/detect.rs)). Around every pixel it compares a ring of 16 brightness samples. At the center of an anchor the ring goes bright, dark, bright, dark, at any rotation, while edges and spots don't produce that pattern.
 
-Anchors at regular distances are then joined into a lattice. The first search needs 7 of them, from any part of the code. It tries the regular tile width at every resolution before the smaller ones, which rarely occur and take about as long to rule out. A second search starts from more places and allows for more distortion, which finds codes with a logo, beside others, or at a steep angle. A slower one then bridges gaps between anchors, which finds thin shapes and damaged codes. If nothing was read by then, others enlarge the photo or look for the grid of squares itself with Fourier transforms.
+Anchors at regular distances are then joined into a lattice. The first search needs 7 of them, from any part of the code. It tries the regular tile width at every resolution before the smaller ones, which rarely occur and take about as long to rule out. A second search starts from more places and allows for more distortion, which finds codes with a logo, beside others, or at a steep angle. A slower one then bridges gaps between anchors, which finds thin shapes and damaged codes. If nothing was read by then, others enlarge the photo or look for the grid of squares itself with Fourier transforms ([`grid.rs`](src/grid.rs)).
 
 ### 2. Work out which code it is
 
-A lattice alone could be any part of a code of any size, in 8 orientations (four rotations, each possibly mirrored). For each candidate ([`locate.rs`](src/locate.rs)), the decoder checks whether the anchor bits match and whether pilots with the same index have the same color.
+A lattice alone could be any part of a code of any size, in 8 orientations (four rotations, each possibly mirrored). For each candidate ([`locate.rs`](src/locate.rs)), the decoder checks whether the anchor bits match and whether pilots with the same index have the same color ([`evidence.rs`](src/evidence.rs)).
 
-For the promising candidates, it measures the position of each anchor again and fits an elastic surface through them, which follows bottles and crumpled paper. Then it repeats the check at the corrected positions. The normal search continues only if the evidence is so strong that chance would produce it about once in 500 million tries (20 nats). One photo can produce thousands of lattices with hundreds of candidates each, so a weaker limit would let false ones through. The four smallest sizes have too few pilots to reach that limit. They need only 8 nats, but the lattice also has to show exactly nine anchors. If it runs through several codes on a sheet, each part of that size is checked, and one of its nine may be missing. The last fallback search, for codes with hardly any intact anchors, has limits of its own, which are lower for small codes and higher for large ones.
+For the promising candidates, it measures the position of each anchor again and fits an elastic surface through them ([`geometry.rs`](src/geometry.rs)), which follows bottles and crumpled paper. Then it repeats the check at the corrected positions. The normal search continues only if the evidence is so strong that chance would produce it about once in 500 million tries (20 nats). One photo can produce thousands of lattices with hundreds of candidates each, so a weaker limit would let false ones through. The four smallest sizes have too few pilots to reach that limit. They need only 8 nats, but the lattice also has to show exactly nine anchors. If it runs through several codes on a sheet, each part of that size is checked, and one of its nine may be missing. The last fallback search, for codes with hardly any intact anchors, has limits of its own, which are lower for small codes and higher for large ones.
 
 ### 3. Learn the colors
 
-The decoder has no list of palettes. The anchors show how the lighting varies over the code, and the pilots show what each color index looks like in this photo. This is also why tinted and inverted photos work.
+The decoder has no list of palettes. The anchors show how the lighting varies over the code ([`sample.rs`](src/sample.rs)), and the pilots show what each color index looks like in this photo. This is also why tinted and inverted photos work.
 
 The known squares also reveal the blur. From the pilots and anchors, the decoder derives a linear filter that recovers each square's color from itself and its 8 neighbors ([`glance.rs`](src/glance.rs)). The output for each bit is a probability, so a square that could be either of two colors is passed on as uncertain.
 
@@ -194,7 +194,7 @@ Zero padding helps too: the decoder estimates where the zeros begin and treats t
 
 If the checksum fails, the photo is read again with a larger filter ([`equalize.rs`](src/equalize.rs)). It uses 36 samples around each square and the probable colors of the 24 nearest squares, whose blur it can then subtract. Every bit that error correction has settled makes the neighboring squares easier to read, and those in turn settle more bits.
 
-This alternates for up to 32 rounds of 12 correction steps each. It stops early after 3 rounds without progress and then makes a second attempt, which assumes that many squares show a wrong color. For a clear photo none of this is needed, and decoding 2,048 bytes takes about 1.5 ms on an Apple M5 Ultra.
+This alternates for up to 32 rounds of 12 correction steps each ([`decode.rs`](src/decode.rs)). It stops early after 3 rounds without progress and then makes a second attempt, which assumes that many squares show a wrong color. For a clear photo none of this is needed, and decoding 2,048 bytes takes about 1.5 ms on an Apple M5 Ultra.
 
 ### 6. Unpack the message
 
