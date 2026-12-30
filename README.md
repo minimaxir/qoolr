@@ -18,10 +18,9 @@ Each code in the following simulated photos contains the full text of this repo'
 
 More useful features of `qoolr`:
 
-- Extreme amount of customization to make a `qoolr` code unique.
-- Colors can come from a gradient such as `viridis` or from your own list of hex colors. Any perceptually-distinct palette works as the decoder learns them from the code itself.
+- Colors can come from a gradient such as `viridis`, a common set of colors such as `cmyk` for printing, or from your own list of hex colors. Any perceptually-distinct palette works as the decoder learns them from the code itself.
 - SVG output for lossless code scaling
-- Native text compression technique optimized for short texts typically used in QR codes, allowing for 3x lossless capacity.
+- Native text compression technique optimized for the short texts typically used in QR codes, allowing for 3x lossless capacity compared to no compression.
 - Extremely fast: reading a photo of a code takes only a few milliseconds, with poor images taking a couple second worst case. ([Benchmarks](#performance))
 - Codes can be read at a tilt of 60°, around a bottle, in a shadow, or with parts covered or torn off. ([Limits](#what-a-code-survives))
 
@@ -102,7 +101,7 @@ qoolr decode photo.jpg -o notes.txt
 qoolr encode notes.txt -o heart.png --shape heart --palette candy --square-style rounded --transparent
 ```
 
-<img src="docs/heart.webp" alt="A code in the shape of a heart, with rounded squares in candy colors" width="350">
+![](docs/heart.webp)
 
 `--outline-color "#c8285a"` draws a line around the shape, and `--outline-width` sets how many squares wide it is.
 
@@ -112,7 +111,7 @@ A code needs 2, 4, 8, or 16 colors that are easy to tell apart. If your own list
 qoolr encode notes.txt -o custom.svg --palette "#14183c,#c8285a,#ff8c5a,#fff0dc" --square-style dots
 ```
 
-<img src="docs/custom.svg" alt="A code made of dots in dark blue, red, orange, and cream" width="350">
+![](docs/custom.svg)
 
 `--logo` puts an image on top of the code and `--watermark` blends one into all of it:
 
@@ -120,7 +119,7 @@ qoolr encode notes.txt -o custom.svg --palette "#14183c,#c8285a,#ff8c5a,#fff0dc"
 qoolr encode notes.txt -o branded.png --palette magma8 --square-style fluid --logo logo.png
 ```
 
-<img src="docs/branded.webp" alt="A code in magma colors with the Rust logo in the middle" width="350">
+![](docs/branded.webp)
 
 `--picture` makes the squares form an image. `--palette picture` takes the colors from that image, and a larger grid (`--side`, see [Capacity](#capacity)) gives it more detail:
 
@@ -128,7 +127,7 @@ qoolr encode notes.txt -o branded.png --palette magma8 --square-style fluid --lo
 qoolr encode notes.txt -o sunset.png --picture sunset.jpg --palette picture --side 220
 ```
 
-<img src="docs/sunset.webp" alt="A code whose squares form a sunset behind hills" width="350">
+![](docs/sunset.webp)
 
 Before it saves an image with a shape, logo, watermark, or picture, `qoolr` decodes the result itself and returns an error if that fails.
 
@@ -234,7 +233,7 @@ This is how many bytes fit after compression with 8 colors:
 |              292 |  26,332 | 19,595 |         14,695 |   9,795 |
 |              580 | 104,167 | 77,519 |         58,138 |  38,757 |
 
-4 colors hold about two thirds as much, 2 colors hold a third or less, and 16 colors hold four thirds but need a sharp photo. `qoolr capacity --palette viridis4` prints every size for a palette.
+Compared to a default palette of 8 colors, 4 colors hold about 2/3 as much, 2 colors hold 1/3 or less, and 16 colors hold 4/3 as much but need a sharp photo. `qoolr capacity --palette viridis4` prints every size for a palette.
 
 ## What a Code Survives
 
